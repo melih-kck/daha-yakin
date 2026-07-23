@@ -1,6 +1,12 @@
 import { env } from "cloudflare:workers";
+import {
+  GAME_MODES,
+  normalizeGameModes,
+  type GameMode,
+} from "../lib/game-bank";
 
 export const DEFAULT_FINAL_GOAL = 8;
+const DEFAULT_MODE_POOL_JSON = JSON.stringify(GAME_MODES);
 
 type RoomRow = {
   id: string;
@@ -9,6 +15,7 @@ type RoomRow = {
   final_message: string;
   final_goal: number;
   game_mood: string;
+  mode_pool: string;
   current_round_id: number | null;
 };
 
@@ -54,6 +61,7 @@ export async function ensureSchema() {
       final_message TEXT NOT NULL,
       final_goal INTEGER NOT NULL DEFAULT 8,
       game_mood TEXT NOT NULL DEFAULT 'karisik',
+      mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}',
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -114,6 +122,14 @@ export async function ensureSchema() {
       )
       .run();
   }
+  if (!roomColumns.results.some((column) => column.name === "mode_pool")) {
+    await db
+      .prepare(
+        `ALTER TABLE rooms
+         ADD COLUMN mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}'`,
+      )
+      .run();
+  }
 }
 
 export function getRawDb() {
@@ -161,6 +177,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
 
   const completedRounds = Number(completed?.count ?? 0);
   const finalGoal = room.final_goal ?? DEFAULT_FINAL_GOAL;
+  const modePool = parseModePool(room.mode_pool);
   const compatibilityRow = await db
     .prepare(
       `SELECT
@@ -217,6 +234,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       finalMessage: completedRounds >= finalGoal ? room.final_message : null,
       goal: finalGoal,
       mood: room.game_mood ?? "karisik",
+      modePool,
     },
     compatibility: {
       played: compatibilityPlayed,
@@ -263,6 +281,15 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         }
       : null,
   };
+}
+
+function parseModePool(value: string | null | undefined): GameMode[] {
+  try {
+    const modes = normalizeGameModes(JSON.parse(value ?? ""));
+    return modes.length ? modes : [...GAME_MODES];
+  } catch {
+    return [...GAME_MODES];
+  }
 }
 
 function parseOptions(value: string) {

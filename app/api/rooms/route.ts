@@ -1,5 +1,9 @@
 import { ensureSchema, findRoom, getRawDb } from "../../../db/room-store";
-import { isGameMood } from "../../../lib/game-bank";
+import {
+  getDefaultModesForMood,
+  isGameMood,
+  normalizeGameModes,
+} from "../../../lib/game-bank";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -19,18 +23,30 @@ export async function POST(request: Request) {
       finalMessage?: string;
       finalGoal?: number;
       mood?: string;
+      modePool?: unknown;
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
     const finalGoal = [4, 8, 12, 16].includes(Number(payload.finalGoal))
       ? Number(payload.finalGoal)
       : 8;
     const mood = isGameMood(payload.mood) ? payload.mood : "karisik";
+    const requestedModes = normalizeGameModes(payload.modePool);
+    const modePool =
+      payload.modePool === undefined
+        ? getDefaultModesForMood(mood)
+        : requestedModes;
     const finalMessage =
       payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
 
     if (!name) {
       return Response.json({ error: "Adını yazmalısın." }, { status: 400 });
+    }
+    if (!modePool.length) {
+      return Response.json(
+        { error: "Oyun havuzuna en az bir oyun eklemelisin." },
+        { status: 400 },
+      );
     }
 
     let code = randomCode();
@@ -45,10 +61,18 @@ export async function POST(request: Request) {
       db
         .prepare(
           `INSERT INTO rooms
-            (id, code, host_player_id, final_message, final_goal, game_mood)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(roomId, code, playerId, finalMessage, finalGoal, mood),
+        .bind(
+          roomId,
+          code,
+          playerId,
+          finalMessage,
+          finalGoal,
+          mood,
+          JSON.stringify(modePool),
+        ),
       db
         .prepare(
           `INSERT INTO players (id, room_id, name, slot)

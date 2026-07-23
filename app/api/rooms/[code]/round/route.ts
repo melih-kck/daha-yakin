@@ -7,8 +7,10 @@ import {
 import {
   chooseCard,
   chooseRandomMode,
+  GAME_MODES,
   isGameMode,
   isGameMood,
+  normalizeGameModes,
   type GameMode,
 } from "../../../../../lib/game-bank";
 
@@ -54,18 +56,28 @@ export async function POST(
     }
 
     const mood = isGameMood(room.game_mood) ? room.game_mood : "karisik";
-    const mode = isGameMode(payload.mode)
-      ? payload.mode
-      : chooseRandomMode(mood);
+    const modePool = parseModePool(room.mode_pool);
+    if (isGameMode(payload.mode) && !modePool.includes(payload.mode)) {
+      return Response.json(
+        { error: "Bu oyun odanın seçili oyun havuzunda yok." },
+        { status: 400 },
+      );
+    }
     const used = await db
       .prepare(
-        "SELECT prompt FROM rounds WHERE room_id = ? ORDER BY id DESC LIMIT 24",
+        "SELECT prompt, type FROM rounds WHERE room_id = ? ORDER BY id ASC",
       )
       .bind(room.id)
-      .all<{ prompt: string }>();
+      .all<{ prompt: string; type: string }>();
+    const playedModes = used.results
+      .map((row) => row.type)
+      .filter(isGameMode);
+    const mode = isGameMode(payload.mode)
+      ? payload.mode
+      : chooseRandomMode(modePool, playedModes);
     const card = chooseCard(
       mode,
-      used.results.map((row) => row.prompt),
+      used.results.slice(-24).map((row) => row.prompt),
       mood,
     );
     const lastRound = await db
@@ -116,5 +128,14 @@ export async function POST(
       },
       { status: 500 },
     );
+  }
+}
+
+function parseModePool(value: string | null | undefined): GameMode[] {
+  try {
+    const modes = normalizeGameModes(JSON.parse(value ?? ""));
+    return modes.length ? modes : [...GAME_MODES];
+  } catch {
+    return [...GAME_MODES];
   }
 }

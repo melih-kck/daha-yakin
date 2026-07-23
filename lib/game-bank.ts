@@ -232,9 +232,41 @@ export function isGameMood(value: unknown): value is GameMood {
   return typeof value === "string" && GAME_MOODS.includes(value as GameMood);
 }
 
-export function chooseRandomMode(mood: GameMood) {
-  const modes = MOOD_MODES[mood];
-  return modes[Math.floor(Math.random() * modes.length)];
+export function normalizeGameModes(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return Array.from(new Set(value.filter(isGameMode)));
+}
+
+export function getDefaultModesForMood(mood: GameMood) {
+  return [...MOOD_MODES[mood]];
+}
+
+export function chooseRandomMode(
+  modePool: GameMode[],
+  playedModes: GameMode[] = [],
+) {
+  const modes = modePool.length ? Array.from(new Set(modePool)) : GAME_MODES;
+  const usage = new Map<GameMode, number>(
+    modes.map((mode) => [mode, 0]),
+  );
+  for (const mode of playedModes) {
+    if (usage.has(mode)) {
+      usage.set(mode, (usage.get(mode) ?? 0) + 1);
+    }
+  }
+
+  const minimumUsage = Math.min(
+    ...modes.map((mode) => usage.get(mode) ?? 0),
+  );
+  let candidates = modes.filter(
+    (mode) => (usage.get(mode) ?? 0) === minimumUsage,
+  );
+  const lastMode = playedModes.at(-1);
+  if (candidates.length > 1 && lastMode) {
+    candidates = candidates.filter((mode) => mode !== lastMode);
+  }
+
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 export function chooseCard(

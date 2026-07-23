@@ -1,0 +1,1 @@
+ALTER TABLE `rooms` ADD `mode_pool` text DEFAULT '["uyum","tahmin","sohbet","ani","gorev","hizli","gelecek","emoji"]' NOT NULL;

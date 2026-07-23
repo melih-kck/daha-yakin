@@ -58,6 +58,7 @@ type RoomState = {
     finalMessage: string | null;
     goal: number;
     mood: GameMood;
+    modePool: GameMode[];
   };
   compatibility: {
     played: number;
@@ -195,6 +196,13 @@ const MOODS: Array<{
     description: "Açık ve iddialı",
   },
 ];
+const MOOD_MODE_DEFAULTS: Record<GameMood, GameMode[]> = {
+  karisik: MODES.map((mode) => mode.id),
+  eglenceli: ["uyum", "tahmin", "gorev", "hizli", "emoji"],
+  romantik: ["uyum", "sohbet", "ani", "gorev", "gelecek"],
+  derin: ["uyum", "tahmin", "sohbet", "ani", "gelecek"],
+  cesur: ["uyum", "tahmin", "sohbet", "gorev", "hizli"],
+};
 
 function safeReadSession(): Session | null {
   if (typeof window === "undefined") return null;
@@ -236,6 +244,9 @@ export default function Home() {
   const [roomCode, setRoomCode] = useState("");
   const [roundGoal, setRoundGoal] = useState(8);
   const [gameMood, setGameMood] = useState<GameMood>("karisik");
+  const [selectedModes, setSelectedModes] = useState<GameMode[]>(
+    MODES.map((mode) => mode.id),
+  );
   const [finalMessage, setFinalMessage] = useState(
     "Mesafe bazen aramıza yollar koyuyor ama hiçbir zaman kalplerimizin arasına giremiyor. İyi ki varsın, iyi ki biziz. ♥",
   );
@@ -319,6 +330,7 @@ export default function Home() {
           finalMessage: finalMessage.trim(),
           finalGoal: roundGoal,
           mood: gameMood,
+          modePool: selectedModes,
         }),
       });
       const data = (await response.json()) as Session & { error?: string };
@@ -355,6 +367,25 @@ export default function Home() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function chooseMood(mood: GameMood) {
+    setGameMood(mood);
+    setSelectedModes([...MOOD_MODE_DEFAULTS[mood]]);
+    setError("");
+  }
+
+  function toggleSelectedMode(mode: GameMode) {
+    if (selectedModes.includes(mode) && selectedModes.length === 1) {
+      setError("Oyun havuzunda en az bir oyun kalmalı.");
+      return;
+    }
+    setError("");
+    setSelectedModes(
+      selectedModes.includes(mode)
+        ? selectedModes.filter((item) => item !== mode)
+        : [...selectedModes, mode],
+    );
   }
 
   async function startRound(mode?: GameMode) {
@@ -545,7 +576,7 @@ export default function Home() {
                       key={mood.id}
                       className={gameMood === mood.id ? "selected" : ""}
                       aria-pressed={gameMood === mood.id}
-                      onClick={() => setGameMood(mood.id)}
+                      onClick={() => chooseMood(mood.id)}
                     >
                       <i>{mood.icon}</i>
                       <span>
@@ -555,7 +586,48 @@ export default function Home() {
                     </button>
                   ))}
                 </div>
-                <p>Sorular ve rastgele oyunlar seçtiğiniz havaya göre gelir.</p>
+                <p>Hava seçimi sana uygun bir oyun havuzu önerir.</p>
+              </fieldset>
+              <fieldset className="mode-pool-selector">
+                <div className="mode-pool-heading">
+                  <legend>Hangi oyunlar sıraya girsin?</legend>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedModes(MODES.map((mode) => mode.id));
+                      setError("");
+                    }}
+                  >
+                    tümünü seç
+                  </button>
+                </div>
+                <div
+                  className="mode-pool-options"
+                  role="group"
+                  aria-label="Seçili oyun havuzu"
+                >
+                  {MODES.map((mode) => {
+                    const selected = selectedModes.includes(mode.id);
+                    return (
+                      <button
+                        type="button"
+                        key={mode.id}
+                        className={selected ? `selected ${mode.tone}` : ""}
+                        aria-pressed={selected}
+                        onClick={() => toggleSelectedMode(mode.id)}
+                      >
+                        <span>{selected ? "✓" : "+"}</span>
+                        <i>{mode.icon}</i>
+                        <b>{mode.name}</b>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p>
+                  <b>{selectedModes.length}/8 oyun seçili.</b> Sistem hepsini
+                  dengeli biçimde karıştırır ve aynı oyunu mümkün olduğunca art
+                  arda getirmez.
+                </p>
               </fieldset>
               <fieldset className="round-selector">
                 <legend>Kaç tur oynayalım?</legend>
@@ -935,7 +1007,12 @@ export default function Home() {
             Oyun türünü biz seçelim <span>{notice === "modes" ? "↑" : "↓"}</span>
           </button>
           {notice === "modes" && (
-            <ModePicker onSelect={startRound} disabled={busy} compact />
+            <ModePicker
+              onSelect={startRound}
+              disabled={busy}
+              allowedModes={roomState.room.modePool}
+              compact
+            />
           )}
         </section>
       ) : roomState.room.finalUnlocked && !round ? (
@@ -950,7 +1027,10 @@ export default function Home() {
           <div className="mode-intro">
             <div>
               <span className="section-kicker">BU GECE NE YAPALIM?</span>
-              <h1>Birbirinize<br />yaklaşmanın 8 yolu.</h1>
+              <h1>
+                {roomState.room.modePool.length} oyun.<br />
+                Size özel sıra.
+              </h1>
             </div>
             <div className="progress-panel">
               <HeartProgress
@@ -968,6 +1048,10 @@ export default function Home() {
               <i>{activeMood.icon}</i>
               <b>{activeMood.name} havası</b>
             </span>
+            <span>
+              <i>⌘</i>
+              <b>{roomState.room.modePool.length} oyunluk havuz</b>
+            </span>
             {roomState.compatibility.played > 0 && (
               <span>
                 <i>≈</i>
@@ -975,7 +1059,11 @@ export default function Home() {
               </span>
             )}
           </div>
-          <ModePicker onSelect={startRound} disabled={busy} />
+          <ModePicker
+            onSelect={startRound}
+            disabled={busy}
+            allowedModes={roomState.room.modePool}
+          />
           <button
             className="surprise-button"
             disabled={busy}
@@ -984,7 +1072,10 @@ export default function Home() {
             <span>✦</span>
             <div>
               <b>Bizi şaşırt</b>
-              <small>{activeMood.name} havasında rastgele bir oyun seç</small>
+              <small>
+                Seçtiğiniz {roomState.room.modePool.length} oyundan dengeli
+                sıradaki turu aç
+              </small>
             </div>
             <i>↗</i>
           </button>
@@ -1147,15 +1238,19 @@ function HistoryView({
 function ModePicker({
   onSelect,
   disabled,
+  allowedModes,
   compact = false,
 }: {
   onSelect: (mode: GameMode) => void;
   disabled: boolean;
+  allowedModes: GameMode[];
   compact?: boolean;
 }) {
+  const visibleModes = MODES.filter((mode) => allowedModes.includes(mode.id));
+
   return (
     <div className={`mode-grid ${compact ? "compact" : ""}`}>
-      {MODES.map((mode, index) => (
+      {visibleModes.map((mode, index) => (
         <button
           className={`mode-card ${mode.tone}`}
           key={mode.id}

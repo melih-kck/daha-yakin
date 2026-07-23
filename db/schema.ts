@@ -10,6 +10,11 @@ export const rooms = sqliteTable(
     finalMessage: text("final_message").notNull(),
     finalGoal: integer("final_goal").notNull().default(8),
     gameMood: text("game_mood").notNull().default("karisik"),
+    modePool: text("mode_pool")
+      .notNull()
+      .default(
+        '["uyum","tahmin","sohbet","ani","gorev","hizli","gelecek","emoji"]',
+      ),
     currentRoundId: integer("current_round_id"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
