@@ -125,7 +125,10 @@ export async function POST(
       .first<{ number: number }>();
     const roundNumber = Number(lastRound?.number ?? 0) + 1;
     const targetPlayer =
-      mode === "tahmin" || mode === "quiz"
+      mode === "tahmin" ||
+      mode === "quiz" ||
+      mode === "ciz_tahmin" ||
+      mode === "yasak_kelime"
         ? players[(roundNumber + 1) % 2]
         : null;
 

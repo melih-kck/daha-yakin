@@ -36,7 +36,15 @@ type RoundRow = {
   type: string;
   title: string;
   prompt: string;
-  input_type: "choice" | "players" | "text" | "done";
+  input_type:
+    | "choice"
+    | "players"
+    | "text"
+    | "done"
+    | "drawing"
+    | "taboo"
+    | "ranking"
+    | "secret_task";
   options_json: string;
   target_player_id: string | null;
 };
@@ -49,8 +57,10 @@ type ResponseRow = {
 
 type ScoreResponseRow = {
   round_id: number;
+  response_id: number;
   type: string;
   input_type: string;
+  options_json: string;
   target_player_id: string | null;
   player_id: string;
   answer: string;
@@ -287,8 +297,10 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         .prepare(
           `SELECT
              r.id AS round_id,
+             x.id AS response_id,
              r.type,
              r.input_type,
+             r.options_json,
              r.target_player_id,
              x.player_id,
              x.answer,
@@ -331,6 +343,165 @@ export async function getRoomState(code: string, viewerId?: string | null) {
   const targetPlayer = activeRound?.target_player_id
     ? players.find((player) => player.id === activeRound?.target_player_id)
     : null;
+  const viewer = players.find((player) => player.id === viewerId);
+  const rawOptions = activeRound
+    ? parseOptions(activeRound.options_json)
+    : [];
+  let roundPrompt = activeRound?.prompt ?? "";
+  let roundInputType: string = activeRound?.input_type ?? "text";
+  let roundOptions = rawOptions;
+  let solution: string | null = null;
+  let forbiddenWords: string[] = [];
+  let drawingData: string | null = null;
+  let rankings: Array<{
+    playerId: string;
+    playerName: string;
+    order: string[];
+  }> = [];
+  let rankingSimilarity: number | null = null;
+  let secretTasks: Array<{
+    playerId: string;
+    playerName: string;
+    task: string;
+  }> = [];
+  let roundAnswers = revealed
+    ? answerRows.map((response) => ({
+        playerId: response.player_id,
+        playerName: response.player_name,
+        answer: response.answer,
+      }))
+    : [];
+  let roundMatched: boolean | null =
+    revealed &&
+    activeRound &&
+    (activeRound.type === "uyum" ||
+      activeRound.type === "hangimiz" ||
+      activeRound.type === "bes_saniye" ||
+      activeRound.type === "hizli" ||
+      activeRound.type === "tahmin" ||
+      activeRound.type === "quiz" ||
+      activeRound.type === "gelecek")
+      ? answerRows[0]?.answer === answerRows[1]?.answer &&
+        (activeRound.type !== "bes_saniye" ||
+          answerRows.every(
+            (response) => response.answer !== "Süre doldu",
+          ))
+      : null;
+
+  if (activeRound?.type === "ciz_tahmin") {
+    solution = rawOptions[0] ?? null;
+    roundOptions = [];
+    const drawerResponse = answerRows.find(
+      (response) => response.player_id === activeRound?.target_player_id,
+    );
+    drawingData = drawerResponse?.answer ?? null;
+    if (viewerId === activeRound.target_player_id) {
+      roundInputType = "drawing";
+      roundPrompt = solution
+        ? `“${solution}” kelimesini çiz. Harf veya sayı kullanma.`
+        : "Gizli kelimeyi çiz.";
+    } else if (drawerResponse) {
+      roundInputType = "guess";
+      roundPrompt = `${targetPlayer?.name ?? "Partnerin"} çizimini tamamladı. Sence bu ne?`;
+    } else {
+      roundInputType = "waiting";
+      roundPrompt = `${targetPlayer?.name ?? "Partnerin"} gizli kelimeyi çiziyor.`;
+    }
+    if (revealed) {
+      const guesser = answerRows.find(
+        (response) => response.player_id !== activeRound?.target_player_id,
+      );
+      roundMatched =
+        Boolean(guesser && solution) &&
+        normalizeAnswer(guesser?.answer ?? "") === normalizeAnswer(solution ?? "");
+      roundAnswers = answerRows.map((response) => ({
+        playerId: response.player_id,
+        playerName: response.player_name,
+        answer:
+          response.player_id === activeRound?.target_player_id
+            ? "Çizimini tamamladı"
+            : response.answer,
+      }));
+    } else if (viewerId !== activeRound.target_player_id) {
+      solution = null;
+    }
+  }
+
+  if (activeRound?.type === "yasak_kelime") {
+    const canSeeSecret =
+      viewerId === activeRound.target_player_id || revealed;
+    solution = canSeeSecret ? (rawOptions[0] ?? null) : null;
+    forbiddenWords = canSeeSecret ? rawOptions.slice(1) : [];
+    roundOptions = [];
+    if (viewerId === activeRound.target_player_id) {
+      roundInputType = "taboo";
+      roundPrompt =
+        "Hedef kelimeyi aşağıdaki yasak sözcükleri kullanmadan anlat.";
+    } else {
+      roundInputType = "guess";
+      roundPrompt = `${targetPlayer?.name ?? "Partnerin"} kelimeyi anlatıyor. Tahminini yaz.`;
+    }
+    if (revealed) {
+      const guesser = answerRows.find(
+        (response) => response.player_id !== activeRound?.target_player_id,
+      );
+      const targetWord = rawOptions[0] ?? "";
+      roundMatched =
+        Boolean(guesser && targetWord) &&
+        normalizeAnswer(guesser?.answer ?? "") === normalizeAnswer(targetWord);
+      roundAnswers = answerRows.map((response) => ({
+        playerId: response.player_id,
+        playerName: response.player_name,
+        answer:
+          response.player_id === activeRound?.target_player_id
+            ? "Kelimeyi anlattı"
+            : response.answer,
+      }));
+    }
+  }
+
+  if (activeRound?.type === "siralama") {
+    roundInputType = "ranking";
+    if (revealed) {
+      rankings = answerRows.map((response) => ({
+        playerId: response.player_id,
+        playerName: response.player_name,
+        order: parseRanking(response.answer, rawOptions),
+      }));
+      rankingSimilarity =
+        rankings.length === 2
+          ? calculateRankingSimilarity(rankings[0].order, rankings[1].order)
+          : 0;
+      roundMatched = rankingSimilarity >= 75;
+      roundAnswers = rankings.map((rankingItem) => ({
+        playerId: rankingItem.playerId,
+        playerName: rankingItem.playerName,
+        answer: formatRanking(rankingItem.order),
+      }));
+    }
+  }
+
+  if (activeRound?.type === "gizli_gorev") {
+    roundOptions = [];
+    roundInputType = "done";
+    const taskIndex = Math.max(0, (viewer?.slot ?? 1) - 1);
+    roundPrompt =
+      rawOptions[taskIndex] ??
+      "Sana özel görevi tamamla; partnerinin görevi şimdilik gizli.";
+    roundMatched = null;
+    if (revealed) {
+      secretTasks = players.map((player, index) => ({
+        playerId: player.id,
+        playerName: player.name,
+        task: rawOptions[index] ?? "Gizli görev tamamlandı.",
+      }));
+      roundAnswers = secretTasks.map((task) => ({
+        playerId: task.playerId,
+        playerName: task.playerName,
+        answer: task.task,
+      }));
+    }
+  }
 
   return {
     room: {
@@ -381,37 +552,27 @@ export async function getRoomState(code: string, viewerId?: string | null) {
           number: activeRound.round_number,
           type: activeRound.type,
           title: activeRound.title,
-          prompt: activeRound.prompt,
-          inputType: activeRound.input_type,
-          options: parseOptions(activeRound.options_json),
+          prompt: roundPrompt,
+          inputType: roundInputType,
+          options: roundOptions,
           targetPlayerId: activeRound.target_player_id,
           targetPlayerName: targetPlayer?.name ?? null,
           hasResponded: answerRows.some(
             (response) => response.player_id === viewerId,
           ),
           revealed,
-          answers: revealed
-            ? answerRows.map((response) => ({
-                playerId: response.player_id,
-                playerName: response.player_name,
-                answer: response.answer,
-              }))
-            : [],
-          matched:
-            revealed &&
-            (activeRound.type === "uyum" ||
-              activeRound.type === "hangimiz" ||
-              activeRound.type === "bes_saniye" ||
-              activeRound.type === "hizli" ||
-              activeRound.type === "tahmin" ||
-              activeRound.type === "quiz" ||
-              activeRound.type === "gelecek")
-              ? answerRows[0]?.answer === answerRows[1]?.answer &&
-                (activeRound.type !== "bes_saniye" ||
-                  answerRows.every(
-                    (response) => response.answer !== "Süre doldu",
-                  ))
+          answers: roundAnswers,
+          matched: roundMatched,
+          solution:
+            revealed ||
+            viewerId === activeRound.target_player_id
+              ? solution
               : null,
+          forbiddenWords,
+          drawingData,
+          rankings,
+          rankingSimilarity,
+          secretTasks,
           pointsAwarded: scoring.byRound.get(activeRound.id) ?? {},
         }
       : null,
@@ -452,6 +613,45 @@ function calculateScores(players: PlayerRow[], rows: ScoreResponseRow[]) {
       if (truth && guesser && truth.answer === guesser.answer) {
         award(roundId, guesser.player_id, 2);
       }
+      continue;
+    }
+
+    if (type === "ciz_tahmin" || type === "yasak_kelime") {
+      const targetId = answers[0].target_player_id;
+      const target = answers.find((answer) => answer.player_id === targetId);
+      const guesser = answers.find((answer) => answer.player_id !== targetId);
+      const solution = parseOptions(answers[0].options_json)[0] ?? "";
+      if (
+        target &&
+        guesser &&
+        solution &&
+        normalizeAnswer(guesser.answer) === normalizeAnswer(solution)
+      ) {
+        award(roundId, guesser.player_id, 2);
+        award(roundId, target.player_id, 1);
+      }
+      continue;
+    }
+
+    if (type === "siralama") {
+      const options = parseOptions(answers[0].options_json);
+      const first = parseRanking(answers[0].answer, options);
+      const second = parseRanking(answers[1].answer, options);
+      const similarity = calculateRankingSimilarity(first, second);
+      if (similarity === 100) {
+        answers.forEach((answer) => award(roundId, answer.player_id, 2));
+      } else if (similarity >= 75) {
+        answers.forEach((answer) => award(roundId, answer.player_id, 1));
+      }
+      continue;
+    }
+
+    if (type === "gizli_gorev") {
+      const finishOrder = [...answers].sort(
+        (first, second) => first.response_id - second.response_id,
+      );
+      award(roundId, finishOrder[0].player_id, 2);
+      award(roundId, finishOrder[1].player_id, 1);
       continue;
     }
 
@@ -497,4 +697,54 @@ function parseOptions(value: string) {
   } catch {
     return [];
   }
+}
+
+function normalizeAnswer(value: string) {
+  return value
+    .trim()
+    .toLocaleLowerCase("tr-TR")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9çğıöşü]+/g, "");
+}
+
+function parseRanking(value: string, fallback: string[]) {
+  try {
+    const parsed = JSON.parse(value);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === fallback.length &&
+      parsed.every(
+        (item) => typeof item === "string" && fallback.includes(item),
+      ) &&
+      new Set(parsed).size === fallback.length
+    ) {
+      return parsed.map(String);
+    }
+  } catch {
+    // The fallback below keeps older or malformed answers readable.
+  }
+  return [...fallback];
+}
+
+function calculateRankingSimilarity(first: string[], second: string[]) {
+  if (
+    first.length !== 4 ||
+    second.length !== 4 ||
+    new Set([...first, ...second]).size !== 4
+  ) {
+    return 0;
+  }
+  const totalDistance = first.reduce(
+    (total, item, index) =>
+      total + Math.abs(index - second.indexOf(item)),
+    0,
+  );
+  return Math.max(0, Math.round((1 - totalDistance / 8) * 100));
+}
+
+function formatRanking(order: string[]) {
+  return order
+    .map((item, index) => `${index + 1}. ${item}`)
+    .join(" · ");
 }

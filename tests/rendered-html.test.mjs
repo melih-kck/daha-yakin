@@ -78,3 +78,36 @@ test("uses curated tap choices for every five-second card", async () => {
   assert.match(page, /saniye içinde seçeneğine dokun/);
   assert.match(page, /quick-choice-grid/);
 });
+
+test("ships the four synchronized long-distance games", async () => {
+  const [gameBank, page, roomStore, respondRoute] = await Promise.all([
+    readFile(new URL("../lib/game-bank.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/room-store.ts", import.meta.url), "utf8"),
+    readFile(
+      new URL("../app/api/rooms/[code]/respond/route.ts", import.meta.url),
+      "utf8",
+    ),
+  ]);
+
+  for (const mode of [
+    "ciz_tahmin",
+    "yasak_kelime",
+    "siralama",
+    "gizli_gorev",
+  ]) {
+    assert.match(gameBank, new RegExp(`${mode}: \\[`));
+    assert.match(page, new RegExp(`id: "${mode}"`));
+  }
+
+  assert.match(page, /function DrawingBoard/);
+  assert.match(page, /function DrawingPreview/);
+  assert.match(page, /function RankingEditor/);
+  assert.match(page, /HEDEF KELİME/);
+  assert.match(roomStore, /drawingData/);
+  assert.match(roomStore, /forbiddenWords/);
+  assert.match(roomStore, /rankingSimilarity/);
+  assert.match(roomStore, /secretTasks/);
+  assert.match(respondRoute, /invalid drawing/);
+  assert.match(respondRoute, /invalid ranking/);
+});

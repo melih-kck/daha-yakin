@@ -10,6 +10,10 @@ export type GameMode =
   | "hizli"
   | "gelecek"
   | "emoji"
+  | "ciz_tahmin"
+  | "yasak_kelime"
+  | "siralama"
+  | "gizli_gorev"
   | "ozel";
 
 export type GameMood =
@@ -23,7 +27,15 @@ export type GameCard = {
   type: GameMode;
   title: string;
   prompt: string;
-  inputType: "choice" | "players" | "text" | "done";
+  inputType:
+    | "choice"
+    | "players"
+    | "text"
+    | "done"
+    | "drawing"
+    | "taboo"
+    | "ranking"
+    | "secret_task";
   options?: string[];
 };
 
@@ -72,6 +84,41 @@ const quick = (prompt: string, options: string[]): GameCard => {
     options,
   );
 };
+
+const drawing = (word: string): GameCard => ({
+  type: "ciz_tahmin",
+  title: "Çiz ve Tahmin Et",
+  prompt: "Gizli kelimeyi çiz; harf veya sayı kullanma.",
+  inputType: "drawing",
+  options: [word],
+});
+
+const taboo = (
+  word: string,
+  forbiddenWords: [string, string, string, string],
+): GameCard => ({
+  type: "yasak_kelime",
+  title: "Yasak Kelime",
+  prompt: "Hedef kelimeyi yasak sözcükleri kullanmadan anlat.",
+  inputType: "taboo",
+  options: [word, ...forbiddenWords],
+});
+
+const ranking = (prompt: string, options: [string, string, string, string]): GameCard => ({
+  type: "siralama",
+  title: "Sıralamanı Karşılaştır",
+  prompt,
+  inputType: "ranking",
+  options,
+});
+
+const secretMission = (first: string, second: string): GameCard => ({
+  type: "gizli_gorev",
+  title: "Gizli Görev",
+  prompt: "Sana özel görevi tamamla; partnerinin görevi şimdilik gizli.",
+  inputType: "secret_task",
+  options: [first, second],
+});
 
 export const GAME_BANK: Record<GameMode, GameCard[]> = {
   uyum: [
@@ -369,6 +416,222 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
     text("emoji", "Emoji Şifresi", "Aramızdaki mesafeyi komik bir benzetmeyle tarif et."),
     text("emoji", "Emoji Şifresi", "Partnerinin tahmin etmesi için ortak şarkınızı üç ipucuyla anlat."),
   ],
+  ciz_tahmin: [
+    drawing("Kahve"),
+    drawing("Kalp"),
+    drawing("Uçak"),
+    drawing("Şemsiye"),
+    drawing("Gün batımı"),
+    drawing("Piknik"),
+    drawing("Kedi"),
+    drawing("Pasta"),
+    drawing("Kulaklık"),
+    drawing("Bavul"),
+    drawing("Fotoğraf makinesi"),
+    drawing("Kamp çadırı"),
+    drawing("Bisiklet"),
+    drawing("Dondurma"),
+    drawing("Ay"),
+    drawing("Deniz feneri"),
+    drawing("Hediye"),
+    drawing("Tren"),
+    drawing("Film gecesi"),
+    drawing("Yıldız"),
+    drawing("Kitap"),
+    drawing("Çiçek"),
+    drawing("Pizza"),
+    drawing("Sarılmak"),
+  ],
+  yasak_kelime: [
+    taboo("Sarılmak", ["Kol", "Yakın", "Dokunmak", "Sevgi"]),
+    taboo("Kahve", ["Fincan", "İçmek", "Sabah", "Kafe"]),
+    taboo("Tatil", ["Deniz", "Otel", "Yolculuk", "Dinlenmek"]),
+    taboo("Sürpriz", ["Gizli", "Hediye", "Beklenmedik", "Şaşırmak"]),
+    taboo("Gün batımı", ["Güneş", "Akşam", "Ufuk", "Turuncu"]),
+    taboo("Mesaj", ["Telefon", "Yazmak", "Göndermek", "Bildirim"]),
+    taboo("Film", ["Sinema", "İzlemek", "Oyuncu", "Ekran"]),
+    taboo("Müzik", ["Şarkı", "Dinlemek", "Ses", "Ritim"]),
+    taboo("Fotoğraf", ["Kamera", "Çekmek", "Poz", "Albüm"]),
+    taboo("Doğum günü", ["Pasta", "Mum", "Kutlamak", "Yaş"]),
+    taboo("Uçak", ["Hava", "Pilot", "Uçmak", "Havalimanı"]),
+    taboo("Piknik", ["Çimen", "Sepet", "Yemek", "Park"]),
+    taboo("Yağmur", ["Bulut", "Islanmak", "Şemsiye", "Damla"]),
+    taboo("Dondurma", ["Soğuk", "Külah", "Tatlı", "Erimek"]),
+    taboo("Kitap", ["Okumak", "Sayfa", "Yazar", "Roman"]),
+    taboo("Yıldız", ["Gece", "Gökyüzü", "Parlamak", "Uzay"]),
+    taboo("Dans", ["Müzik", "Hareket", "Ritim", "Adım"]),
+    taboo("Kedi", ["Hayvan", "Miyav", "Pati", "Tüy"]),
+    taboo("Pizza", ["Peynir", "Dilim", "Fırın", "Hamur"]),
+    taboo("Bavul", ["Seyahat", "Kıyafet", "Hazırlamak", "Valiz"]),
+    taboo("Kamp", ["Çadır", "Doğa", "Ateş", "Orman"]),
+    taboo("Tren", ["Ray", "İstasyon", "Vagon", "Yolculuk"]),
+    taboo("Hediye", ["Paket", "Vermek", "Sürpriz", "Doğum günü"]),
+    taboo("Telefon", ["Aramak", "Ekran", "Mesaj", "Uygulama"]),
+  ],
+  siralama: [
+    ranking("Kusursuz bir buluşmayı en önemliden başlayarak sırala.", [
+      "Açık sohbet",
+      "Birlikte gülmek",
+      "Güzel bir ortam",
+      "Küçük sürpriz",
+    ]),
+    ranking("Uzak mesafede yakın hissettiren şeyleri önem sırasına koy.", [
+      "Görüntülü arama",
+      "Günaydın mesajı",
+      "Ses kaydı",
+      "Günün fotoğrafı",
+    ]),
+    ranking("Bir sonraki buluşmada yapmak istediklerini sırala.", [
+      "Uzun sarılma",
+      "Birlikte yemek",
+      "Yürüyüş yapmak",
+      "Fotoğraf çekmek",
+    ]),
+    ranking("Ortak tatil seçeneklerini tercih sırasına koy.", [
+      "Deniz tatili",
+      "Doğa kaçamağı",
+      "Şehir gezisi",
+      "Karavan yolculuğu",
+    ]),
+    ranking("Evde geçirilecek bir akşamın parçalarını sırala.", [
+      "Birlikte yemek",
+      "Film izlemek",
+      "Uzun sohbet",
+      "Oyun oynamak",
+    ]),
+    ranking("Sevgiyi hissettiren davranışları önem sırasına koy.", [
+      "Kaliteli zaman",
+      "Güzel sözler",
+      "Küçük sürprizler",
+      "Yardım etmek",
+    ]),
+    ranking("Zor bir günde ihtiyaç duyduklarını sırala.", [
+      "Dinlenmek",
+      "Anlaşılmak",
+      "Güldürülmek",
+      "Biraz yalnız kalmak",
+    ]),
+    ranking("Gelecekte birlikte kurmak istediğiniz rutinleri sırala.", [
+      "Ortak kahvaltı",
+      "Akşam yürüyüşü",
+      "Haftalık film",
+      "Aylık küçük gezi",
+    ]),
+    ranking("Birlikte kutlamak istediklerinizi öncelik sırasına koy.", [
+      "Yıl dönümü",
+      "Küçük başarılar",
+      "Doğum günleri",
+      "Sıradan güzel günler",
+    ]),
+    ranking("Ortak evinizde en çok istediğin köşeleri sırala.", [
+      "Rahat salon",
+      "Büyük mutfak",
+      "Balkon",
+      "Çalışma köşesi",
+    ]),
+    ranking("Çevrim içi buluşma fikirlerini tercih sırasına koy.", [
+      "Oyun gecesi",
+      "Aynı filmi izlemek",
+      "Birlikte yemek",
+      "Soru gecesi",
+    ]),
+    ranking("Bir tartışmayı çözmek için adımları önem sırasına koy.", [
+      "Sakinleşmek",
+      "Açıkça konuşmak",
+      "Gerçekten dinlemek",
+      "Çözüm belirlemek",
+    ]),
+    ranking("Birlikte öğrenmek istediğiniz şeyleri sırala.", [
+      "Yeni bir dil",
+      "Yemek yapmak",
+      "Dans etmek",
+      "Bir enstrüman",
+    ]),
+    ranking("Sürpriz fikirlerini en çok isteyenden başlayarak sırala.", [
+      "Ansızın ziyaret",
+      "Uzun mektup",
+      "Küçük hediye",
+      "Özel video",
+    ]),
+    ranking("Hafta sonu planlarını tercih sırasına koy.", [
+      "Kısa gezi",
+      "Evde dinlenme",
+      "Yeni yer keşfi",
+      "Arkadaşlarla plan",
+    ]),
+    ranking("Birlikte biriktirmek istediklerinizi sırala.", [
+      "Fotoğraflar",
+      "Mektuplar",
+      "Biletler",
+      "Küçük hatıralar",
+    ]),
+  ],
+  gizli_gorev: [
+    secretMission(
+      "Partnerine hiç kullanmadığın bir iltifat söyle.",
+      "Partnerinde en güvende hissettiğin özelliği anlat.",
+    ),
+    secretMission(
+      "Bulunduğun yerde partnerini hatırlatan bir eşya bul ve göster.",
+      "Galerinden sizi anlatan bir fotoğraf seçip hikâyesini anlat.",
+    ),
+    secretMission(
+      "20 saniyelik romantik bir ses kaydı gönder.",
+      "Partnerine üç cümlelik mini bir mektup oku.",
+    ),
+    secretMission(
+      "Partnerinin en sevdiğin huyunu bir örnekle anlat.",
+      "İlişkinizde gurur duyduğunuz bir anı anlat.",
+    ),
+    secretMission(
+      "Bir sonraki buluşma için küçük bir sürpriz fikri söyle.",
+      "Bir sonraki buluşmada yapmak istediğin tek şeyi söyle.",
+    ),
+    secretMission(
+      "Partnerinin seçtiği bir kelimeyle kısa bir aşk cümlesi kur.",
+      "İlişkinizi anlatan üç kelime seç ve nedenini açıkla.",
+    ),
+    secretMission(
+      "Kameraya bakarak 10 saniye boyunca hiç konuşmadan gülümse.",
+      "Partnerine sanal bir sarılma verip 10 saniye sessiz kal.",
+    ),
+    secretMission(
+      "Birlikte dinlemek istediğin şarkıyı aç.",
+      "Partnerine sizi hatırlatan bir şarkı öner.",
+    ),
+    secretMission(
+      "Çocukluğundan komik bir anıyı bir dakikada anlat.",
+      "Partnerinin daha önce duymadığı küçük bir anını paylaş.",
+    ),
+    secretMission(
+      "Partnerinin adını kullanmadan onu üç ipucuyla anlat.",
+      "Partnerinin seni üç ipucuyla tahmin edeceği bir anı seç.",
+    ),
+    secretMission(
+      "Bir kâğıda küçük bir kalp çizip kameraya göster.",
+      "Bir kâğıda ikinizi anlatan tek kelime yazıp göster.",
+    ),
+    secretMission(
+      "Partnerine bugün teşekkür etmek istediğin bir şeyi söyle.",
+      "Partnerinin son zamanlarda yaptığı güzel bir şeyi hatırlat.",
+    ),
+    secretMission(
+      "Birlikte gitmek istediğin yeri 20 saniyede tarif et.",
+      "Hayalindeki ortak tatili üç ayrıntıyla anlat.",
+    ),
+    secretMission(
+      "Partnerini güldürmek için kötü bir şaka yap.",
+      "Partnerinin taklidini 15 saniye boyunca yap.",
+    ),
+    secretMission(
+      "Bugünkü ruh halini yalnızca üç emojiyle anlat.",
+      "Partnerine söylemek istediğin cümleyi emojilerle gönder.",
+    ),
+    secretMission(
+      "Gelecekteki ortak evinizden bir köşeyi tarif et.",
+      "Gelecekteki sıradan bir gününüzü kısaca anlat.",
+    ),
+  ],
   ozel: [],
 };
 
@@ -386,10 +649,10 @@ export const GAME_MOODS: GameMood[] = [
 
 const MOOD_MODES: Record<GameMood, GameMode[]> = {
   karisik: BUILT_IN_GAME_MODES,
-  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
-  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
-  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
-  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev"],
+  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek", "ciz_tahmin", "siralama", "gizli_gorev"],
+  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek", "siralama", "gizli_gorev"],
+  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli", "ciz_tahmin", "yasak_kelime", "gizli_gorev"],
 };
 
 const MOOD_BANK: Record<Exclude<GameMood, "karisik">, GameCard[]> = {

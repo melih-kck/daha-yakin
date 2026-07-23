@@ -29,7 +29,16 @@ type ActiveRound = {
   type: GameMode;
   title: string;
   prompt: string;
-  inputType: "choice" | "players" | "text" | "done";
+  inputType:
+    | "choice"
+    | "players"
+    | "text"
+    | "done"
+    | "drawing"
+    | "guess"
+    | "waiting"
+    | "taboo"
+    | "ranking";
   options: string[];
   targetPlayerId: string | null;
   targetPlayerName: string | null;
@@ -37,6 +46,20 @@ type ActiveRound = {
   revealed: boolean;
   answers: Answer[];
   matched: boolean | null;
+  solution: string | null;
+  forbiddenWords: string[];
+  drawingData: string | null;
+  rankings: Array<{
+    playerId: string;
+    playerName: string;
+    order: string[];
+  }>;
+  rankingSimilarity: number | null;
+  secretTasks: Array<{
+    playerId: string;
+    playerName: string;
+    task: string;
+  }>;
   pointsAwarded: Record<string, number>;
 };
 
@@ -114,6 +137,10 @@ type GameMode =
   | "hizli"
   | "gelecek"
   | "emoji"
+  | "ciz_tahmin"
+  | "yasak_kelime"
+  | "siralama"
+  | "gizli_gorev"
   | "ozel";
 
 type GameMood = "karisik" | "eglenceli" | "romantik" | "derin" | "cesur";
@@ -204,6 +231,34 @@ const MODES: Array<{
     tone: "lime",
   },
   {
+    id: "ciz_tahmin",
+    icon: "✎",
+    name: "Çiz ve Tahmin Et",
+    description: "Biriniz gizli kelimeyi çizer, diğeriniz çizimden tahmin eder.",
+    tone: "mint",
+  },
+  {
+    id: "yasak_kelime",
+    icon: "⊘",
+    name: "Yasak Kelime",
+    description: "Hedefi, ekrandaki dört yasak sözcüğü kullanmadan anlat.",
+    tone: "amber",
+  },
+  {
+    id: "siralama",
+    icon: "≡",
+    name: "Sıralamanı Karşılaştır",
+    description: "Dört seçeneği ayrı ayrı sırala, uyum yüzdesini görün.",
+    tone: "sky",
+  },
+  {
+    id: "gizli_gorev",
+    icon: "⚑",
+    name: "Gizli Görev",
+    description: "İkinize farklı görevler gelir; önce bitiren daha çok puan alır.",
+    tone: "pink",
+  },
+  {
     id: "ozel",
     icon: "✦",
     name: "Bizim Gizli Paketimiz",
@@ -260,10 +315,10 @@ const MOODS: Array<{
 ];
 const MOOD_MODE_DEFAULTS: Record<GameMood, GameMode[]> = {
   karisik: BUILT_IN_MODES.map((mode) => mode.id),
-  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
-  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
-  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
-  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev"],
+  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek", "ciz_tahmin", "siralama", "gizli_gorev"],
+  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek", "siralama", "gizli_gorev"],
+  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli", "ciz_tahmin", "yasak_kelime", "gizli_gorev"],
 };
 
 function safeReadSession(): Session | null {
@@ -441,6 +496,8 @@ export default function Home() {
       }
     }, 200);
     return () => window.clearInterval(timer);
+    // Yalnızca turun kimliği/durumu sayacı yeniden başlatmalı.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     roomState?.round?.hasResponded,
     roomState?.round?.id,
@@ -1201,7 +1258,7 @@ export default function Home() {
 
         <section className="feature-strip" aria-label="Oyun özellikleri">
           <div>
-            <span>11+</span>
+            <span>15+</span>
             <p>oyun ve özel paket</p>
           </div>
           <div>
@@ -1407,6 +1464,25 @@ export default function Home() {
                   : `${round.targetPlayerName} ne seçerdi? Tahmin et.`}
               </p>
             )}
+            {round.type === "ciz_tahmin" && (
+              <p className="role-note">
+                {round.targetPlayerId === session.playerId
+                  ? "Bu tur çizen sensin. Kelime yalnızca sende görünüyor."
+                  : `${round.targetPlayerName} çiziyor; çizim bitince tahmin alanın açılacak.`}
+              </p>
+            )}
+            {round.type === "yasak_kelime" && (
+              <p className="role-note">
+                {round.targetPlayerId === session.playerId
+                  ? "Bu tur anlatan sensin. Yasak sözcükleri söyleme."
+                  : `${round.targetPlayerName} anlatıyor; hedef kelimeyi bul.`}
+              </p>
+            )}
+            {round.type === "gizli_gorev" && (
+              <p className="role-note">
+                BU GÖREV YALNIZCA SENİN EKRANINDA
+              </p>
+            )}
             {round.type === "bes_saniye" && (
               <div
                 className={`quick-countdown ${quickSeconds <= 2 ? "urgent" : ""}`}
@@ -1427,6 +1503,88 @@ export default function Home() {
                   <i />
                   <i />
                   <i />
+                </div>
+              </div>
+            ) : round.inputType === "drawing" ? (
+              <DrawingBoard
+                key={round.id}
+                disabled={busy}
+                onSubmit={(strokes) =>
+                  void submitAnswer(JSON.stringify(strokes))
+                }
+              />
+            ) : round.inputType === "waiting" ? (
+              <div className="drawing-waiting">
+                <span>✎</span>
+                <h3>Çizim hazırlanıyor…</h3>
+                <p>
+                  Partnerin çizimi gönderdiği anda bu ekran otomatik olarak
+                  tahmin alanına dönüşecek.
+                </p>
+                <div className="typing-dots">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              </div>
+            ) : round.inputType === "taboo" ? (
+              <div className="taboo-card">
+                <small>HEDEF KELİME</small>
+                <strong>{round.solution}</strong>
+                <p>Konuşarak anlat; aşağıdaki kelimeleri kullanma:</p>
+                <div className="forbidden-grid">
+                  {round.forbiddenWords.map((word) => (
+                    <span key={word}>{word}</span>
+                  ))}
+                </div>
+                <button
+                  className="primary-button full"
+                  disabled={busy}
+                  onClick={() => void submitAnswer("Kelimeyi anlattım")}
+                >
+                  Anlatmayı bitirdim <span>→</span>
+                </button>
+              </div>
+            ) : round.inputType === "ranking" ? (
+              <RankingEditor
+                key={round.id}
+                options={round.options}
+                disabled={busy}
+                onSubmit={(order) =>
+                  void submitAnswer(JSON.stringify(order))
+                }
+              />
+            ) : round.inputType === "guess" ? (
+              <div className="guess-area">
+                {round.type === "ciz_tahmin" && round.drawingData && (
+                  <DrawingPreview
+                    drawingData={round.drawingData}
+                    label={`${round.targetPlayerName ?? "Partnerinin"} çizimi`}
+                  />
+                )}
+                <div className="text-answer compact">
+                  <input
+                    value={answer}
+                    onChange={(event) => setAnswer(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && answer.trim() && !busy) {
+                        void submitAnswer();
+                      }
+                    }}
+                    placeholder="Tahminini yaz…"
+                    maxLength={80}
+                    autoComplete="off"
+                  />
+                  <div className="answer-footer">
+                    <small>{answer.length}/80</small>
+                    <button
+                      className="primary-button"
+                      disabled={busy || !answer.trim()}
+                      onClick={() => void submitAnswer()}
+                    >
+                      Tahmini kilitle <span>→</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : round.inputType === "choice" ||
@@ -1452,13 +1610,26 @@ export default function Home() {
               </div>
             ) : round.inputType === "done" ? (
               <div className="task-action">
-                <p>Görevi tamamlayın; sonra ikiniz de aşağıdaki düğmeye dokunun.</p>
+                <p>
+                  {round.type === "gizli_gorev"
+                    ? "Görevini partnerine göstermeden tamamla. Bitirdiğin anda düğmeye dokun; ilk bitiren rekabetçi oyunda iki puan alır."
+                    : "Görevi tamamlayın; sonra ikiniz de aşağıdaki düğmeye dokunun."}
+                </p>
                 <button
                   className="primary-button full"
                   disabled={busy}
-                  onClick={() => void submitAnswer("Tamamladım ✦")}
+                  onClick={() =>
+                    void submitAnswer(
+                      round.type === "gizli_gorev"
+                        ? "Gizli görevimi tamamladım"
+                        : "Tamamladım ✦",
+                    )
+                  }
                 >
-                  Tamamladım <span>✓</span>
+                  {round.type === "gizli_gorev"
+                    ? "Görev bitti"
+                    : "Tamamladım"}{" "}
+                  <span>✓</span>
                 </button>
               </div>
             ) : (
@@ -1491,6 +1662,13 @@ export default function Home() {
           <span className="section-kicker">{revealCopy?.kicker}</span>
           <h1>{revealCopy?.title}</h1>
           <p className="revealed-prompt">“{round.prompt}”</p>
+          {round.type === "ciz_tahmin" && round.drawingData && (
+            <DrawingPreview
+              drawingData={round.drawingData}
+              label="Turun çizimi"
+              result
+            />
+          )}
           <div className="answer-pair">
             {round.answers.map((item, index) => (
               <article key={item.playerId}>
@@ -1503,6 +1681,56 @@ export default function Home() {
               </article>
             ))}
           </div>
+          {(round.type === "ciz_tahmin" ||
+            round.type === "yasak_kelime") && (
+            <div
+              className={`special-game-result ${
+                round.matched ? "matched" : "different"
+              }`}
+            >
+              <span>{round.matched ? "✓" : "?"}</span>
+              <div>
+                <strong>
+                  {round.matched
+                    ? "Doğru tahmin!"
+                    : "Bu tur hedef kelime bulunamadı."}
+                </strong>
+                <p>
+                  Hedef kelime: <b>{round.solution}</b>
+                </p>
+              </div>
+            </div>
+          )}
+          {round.type === "siralama" && (
+            <div
+              className={`special-game-result ${
+                round.matched ? "matched" : "different"
+              }`}
+            >
+              <span>%</span>
+              <div>
+                <strong>
+                  Sıralamalarınız %{round.rankingSimilarity ?? 0} benzer.
+                </strong>
+                <p>
+                  {round.rankingSimilarity === 100
+                    ? "Dört seçeneği de tamamen aynı sıraya koydunuz."
+                    : (round.rankingSimilarity ?? 0) >= 75
+                      ? "Öncelikleriniz büyük ölçüde aynı."
+                      : "Farklı öncelikler yeni bir sohbet konusu açtı."}
+                </p>
+              </div>
+            </div>
+          )}
+          {round.type === "gizli_gorev" && (
+            <div className="special-game-result matched">
+              <span>⚑</span>
+              <div>
+                <strong>İki gizli görev de tamamlandı.</strong>
+                <p>Görevleriniz artık birbirinize açık.</p>
+              </div>
+            </div>
+          )}
           {round.type === "bes_saniye" && (
             <div
               className={`quick-result ${
@@ -1714,6 +1942,43 @@ export default function Home() {
 }
 
 function getRevealCopy(round: ActiveRound) {
+  if (round.type === "ciz_tahmin") {
+    return round.matched
+      ? {
+          kicker: "ÇİZİM ÇÖZÜLDÜ",
+          title: "Çizgiler doğru kelimeye ulaştı.",
+        }
+      : {
+          kicker: "ÇİZİM AÇILDI",
+          title: "Bu kez çizim başka bir şey düşündürdü.",
+        };
+  }
+  if (round.type === "yasak_kelime") {
+    return round.matched
+      ? {
+          kicker: "YASAKSIZ TAM İSABET",
+          title: "Kelimeyi söylemeden birbirinizi anladınız.",
+        }
+      : {
+          kicker: "HEDEF KELİME AÇILDI",
+          title: "İpuçları bu kez hedefe ulaşmadı.",
+        };
+  }
+  if (round.type === "siralama") {
+    return {
+      kicker: "ÖNCELİKLER KARŞILAŞTI",
+      title:
+        round.rankingSimilarity === 100
+          ? "Sıralamanız birebir aynı."
+          : "Aynı seçenekler, iki farklı bakış.",
+    };
+  }
+  if (round.type === "gizli_gorev") {
+    return {
+      kicker: "GİZLİ GÖREVLER AÇILDI",
+      title: "İki ayrı görev, aynı anda tamamlandı.",
+    };
+  }
   if (round.type === "ozel") {
     return round.inputType === "done"
       ? {
@@ -1783,6 +2048,257 @@ function getRevealCopy(round: ActiveRound) {
     kicker: "CEVAPLAR AÇILDI",
     title: "İki ayrı cevap, tek hikâye.",
   };
+}
+
+type DrawingPoint = [number, number];
+type DrawingStrokes = DrawingPoint[][];
+
+function parseDrawing(value: string | null): DrawingStrokes {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(Array.isArray) as DrawingStrokes;
+  } catch {
+    return [];
+  }
+}
+
+function paintDrawing(canvas: HTMLCanvasElement, strokes: DrawingStrokes) {
+  const width = Math.max(280, canvas.clientWidth);
+  const height = Math.max(220, canvas.clientHeight);
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(width * scale);
+  const pixelHeight = Math.round(height * scale);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.clearRect(0, 0, width, height);
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.lineWidth = 4;
+  context.strokeStyle = "#153d39";
+  for (const stroke of strokes) {
+    if (stroke.length < 2) continue;
+    context.beginPath();
+    stroke.forEach(([x, y], index) => {
+      const drawX = (x / 1000) * width;
+      const drawY = (y / 1000) * height;
+      if (index === 0) context.moveTo(drawX, drawY);
+      else context.lineTo(drawX, drawY);
+    });
+    context.stroke();
+  }
+}
+
+function DrawingBoard({
+  disabled,
+  onSubmit,
+}: {
+  disabled: boolean;
+  onSubmit: (strokes: DrawingStrokes) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawingRef = useRef(false);
+  const [strokes, setStrokes] = useState<DrawingStrokes>([]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    paintDrawing(canvas, strokes);
+    const resizeObserver = new ResizeObserver(() =>
+      paintDrawing(canvas, strokes),
+    );
+    resizeObserver.observe(canvas);
+    return () => resizeObserver.disconnect();
+  }, [strokes]);
+
+  function pointFromEvent(
+    event: React.PointerEvent<HTMLCanvasElement>,
+  ): DrawingPoint {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = Math.max(
+      0,
+      Math.min(1000, Math.round(((event.clientX - bounds.left) / bounds.width) * 1000)),
+    );
+    const y = Math.max(
+      0,
+      Math.min(1000, Math.round(((event.clientY - bounds.top) / bounds.height) * 1000)),
+    );
+    return [x, y];
+  }
+
+  function beginStroke(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (disabled) return;
+    drawingRef.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = pointFromEvent(event);
+    setStrokes((current) => [...current, [point, point]]);
+  }
+
+  function extendStroke(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drawingRef.current || disabled) return;
+    const point = pointFromEvent(event);
+    setStrokes((current) => {
+      const next = current.map((stroke) => [...stroke]);
+      const lastStroke = next[next.length - 1];
+      if (!lastStroke || lastStroke.length >= 180) return current;
+      lastStroke.push(point);
+      return next;
+    });
+  }
+
+  function endStroke(event: React.PointerEvent<HTMLCanvasElement>) {
+    drawingRef.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  return (
+    <div className="drawing-board">
+      <div className="drawing-paper">
+        <canvas
+          ref={canvasRef}
+          className="drawing-canvas"
+          aria-label="Parmağınla çizim yapabileceğin alan"
+          onPointerDown={beginStroke}
+          onPointerMove={extendStroke}
+          onPointerUp={endStroke}
+          onPointerCancel={endStroke}
+        />
+        {!strokes.length && (
+          <span className="drawing-hint">Parmağınla buraya çiz</span>
+        )}
+      </div>
+      <div className="drawing-toolbar">
+        <div>
+          <button
+            type="button"
+            disabled={disabled || !strokes.length}
+            onClick={() => setStrokes((current) => current.slice(0, -1))}
+          >
+            Son çizgiyi geri al
+          </button>
+          <button
+            type="button"
+            disabled={disabled || !strokes.length}
+            onClick={() => setStrokes([])}
+          >
+            Temizle
+          </button>
+        </div>
+        <button
+          className="primary-button"
+          disabled={disabled || !strokes.length}
+          onClick={() => onSubmit(strokes)}
+        >
+          Çizimi gönder <span>→</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DrawingPreview({
+  drawingData,
+  label,
+  result = false,
+}: {
+  drawingData: string;
+  label: string;
+  result?: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const strokes = useMemo(() => parseDrawing(drawingData), [drawingData]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    paintDrawing(canvas, strokes);
+    const resizeObserver = new ResizeObserver(() =>
+      paintDrawing(canvas, strokes),
+    );
+    resizeObserver.observe(canvas);
+    return () => resizeObserver.disconnect();
+  }, [strokes]);
+
+  return (
+    <figure className={`drawing-preview ${result ? "result" : ""}`}>
+      <figcaption>{label}</figcaption>
+      <canvas ref={canvasRef} aria-label={label} />
+    </figure>
+  );
+}
+
+function RankingEditor({
+  options,
+  disabled,
+  onSubmit,
+}: {
+  options: string[];
+  disabled: boolean;
+  onSubmit: (order: string[]) => void;
+}) {
+  const [order, setOrder] = useState(options);
+
+  function move(index: number, direction: -1 | 1) {
+    const destination = index + direction;
+    if (destination < 0 || destination >= order.length) return;
+    setOrder((current) => {
+      const next = [...current];
+      [next[index], next[destination]] = [
+        next[destination],
+        next[index],
+      ];
+      return next;
+    });
+  }
+
+  return (
+    <div className="ranking-editor">
+      <p>
+        En çok istediğin yukarıda olacak şekilde seçenekleri oklarla sırala.
+      </p>
+      <ol>
+        {order.map((option, index) => (
+          <li key={option} className="ranking-row">
+            <span>{index + 1}</span>
+            <b>{option}</b>
+            <div className="ranking-controls">
+              <button
+                type="button"
+                aria-label={`${option} seçeneğini yukarı taşı`}
+                disabled={disabled || index === 0}
+                onClick={() => move(index, -1)}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                aria-label={`${option} seçeneğini aşağı taşı`}
+                disabled={disabled || index === order.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                ↓
+              </button>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <button
+        className="primary-button full"
+        disabled={disabled || order.length !== 4}
+        onClick={() => onSubmit(order)}
+      >
+        Sıralamamı kilitle <span>→</span>
+      </button>
+    </div>
+  );
 }
 
 function CustomPackView({
