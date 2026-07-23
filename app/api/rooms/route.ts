@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
     const finalMessage =
-      payload.finalMessage?.trim().slice(0, 600) ??
+      payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
 
     if (!name) {

@@ -429,10 +429,13 @@ export default function Home() {
                 <textarea
                   value={finalMessage}
                   onChange={(event) => setFinalMessage(event.target.value)}
-                  maxLength={600}
-                  rows={4}
+                  maxLength={4000}
+                  rows={7}
                 />
-                <small>8 ortak turun sonunda ikiniz de göreceksiniz.</small>
+                <small>
+                  {finalMessage.length}/4000 karakter · 8 ortak turun sonunda
+                  ikiniz de göreceksiniz.
+                </small>
               </label>
               <button className="primary-button full" disabled={busy}>
                 {busy ? "Oda hazırlanıyor…" : "Özel odayı oluştur"}
@@ -591,6 +594,15 @@ export default function Home() {
             <span>♥</span>
           </div>
         </section>
+      ) : roomState.room.finalUnlocked &&
+        roomState.room.completedRounds === roomState.room.goal &&
+        round?.revealed ? (
+        <FinalReveal
+          message={roomState.room.finalMessage || ""}
+          names={roomState.players.map((player) => player.name)}
+          onContinue={() => void startRound()}
+          busy={busy}
+        />
       ) : round && !round.revealed ? (
         <section className="round-stage">
           <div className="round-topline">
@@ -770,16 +782,6 @@ export default function Home() {
             <i>↗</i>
           </button>
         </section>
-      )}
-
-      {roomState.room.finalUnlocked && round?.revealed && (
-        <FinalReveal
-          message={roomState.room.finalMessage || ""}
-          names={roomState.players.map((player) => player.name)}
-          onContinue={() => void startRound()}
-          busy={busy}
-          compact
-        />
       )}
 
       {error && (
