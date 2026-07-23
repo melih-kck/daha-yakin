@@ -1994,6 +1994,24 @@ button:disabled {
   font-size: 16px;
 }
 
+.choice-grid.quick-choice-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.quick-choice-grid button {
+  min-height: 78px;
+  touch-action: manipulation;
+}
+
+.quick-choice-grid button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.quick-choice-grid span {
+  font-size: 17px;
+}
+
 .text-answer textarea {
   min-height: 150px;
   padding: 17px;
@@ -2207,6 +2225,59 @@ button:disabled {
 
 .round-points small {
   margin-top: 4px;
+  color: #718e86;
+  font-size: 8px;
+}
+
+.quick-result {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: min(820px, 100%);
+  margin: -9px 0 25px;
+  padding: 15px 17px;
+  border: 1px solid rgba(232, 188, 112, 0.3);
+  border-radius: 5px;
+  background: rgba(232, 188, 112, 0.06);
+  text-align: left;
+}
+
+.quick-result.matched {
+  border-color: rgba(255, 111, 97, 0.45);
+  background: rgba(255, 111, 97, 0.08);
+}
+
+.quick-result > span {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--night);
+  background: #e8bc70;
+  font-size: 18px;
+}
+
+.quick-result.matched > span {
+  color: white;
+  background: var(--coral);
+}
+
+.quick-result strong,
+.quick-result p {
+  display: block;
+}
+
+.quick-result strong {
+  color: var(--cream);
+  font-family: var(--font-display), serif;
+  font-size: 16px;
+  font-weight: 550;
+}
+
+.quick-result p {
+  margin: 4px 0 0;
   color: #718e86;
   font-size: 8px;
 }

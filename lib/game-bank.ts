@@ -55,12 +55,23 @@ const playerChoice = (prompt: string): GameCard => ({
   inputType: "players",
 });
 
-const quick = (prompt: string): GameCard => ({
-  type: "bes_saniye",
-  title: "5 Saniyede Cevapla",
-  prompt,
-  inputType: "text",
-});
+const quick = (prompt: string, options: string[]): GameCard => {
+  if (
+    options.length < 2 ||
+    options.length > 3 ||
+    new Set(options).size !== options.length
+  ) {
+    throw new Error(
+      "5 Saniyede Cevapla kartları 2 veya 3 farklı seçenek içermeli.",
+    );
+  }
+  return choice(
+    "bes_saniye",
+    "5 Saniyede Cevapla",
+    prompt,
+    options,
+  );
+};
 
 export const GAME_BANK: Record<GameMode, GameCard[]> = {
   uyum: [
@@ -92,18 +103,154 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
     playerChoice("Hangimiz küçük şeylerden daha çabuk mutlu olur?"),
   ],
   bes_saniye: [
-    quick("Partnerini üç kelimeyle anlat."),
-    quick("Bir sonraki buluşmada ilk yapmak istediğin şeyi yaz."),
-    quick("İlişkinizi anlatan tek bir renk yaz."),
-    quick("Onu düşündüğünde aklına gelen ilk şarkıyı yaz."),
-    quick("Birlikte gitmek istediğin ilk şehri yaz."),
-    quick("Partnerinin en tatlı huyunu tek kelimeyle yaz."),
-    quick("Şu an ona vereceğin lakabı yaz."),
-    quick("Ortak bir film seçsen ilk aklına geleni yaz."),
-    quick("Şu an yanında olsa söyleyeceğin ilk cümleyi yaz."),
-    quick("Birlikte yemek istediğin ilk şeyi yaz."),
-    quick("İkinizi anlatan bir emoji yaz."),
-    quick("Bir sonraki sürprizin için ilk fikrini yaz."),
+    quick("Bir sonraki buluşmada ilk ne yapmak istersin?", [
+      "Uzun bir sarılma",
+      "Birlikte yemek",
+      "Yan yana yürümek",
+    ]),
+    quick("Şu an birlikte bir saatiniz olsa nasıl geçirirdin?", [
+      "Uzun sohbet",
+      "Aynı filmi izlemek",
+      "Online oyun",
+    ]),
+    quick("Bugün hangi sürpriz seni daha çok mutlu ederdi?", [
+      "Ansızın araması",
+      "Ses kaydı",
+      "Uzun mesaj",
+    ]),
+    quick("Kusursuz bir akşamı nerede geçirmek istersin?", [
+      "Evde",
+      "Sessiz bir kafede",
+      "Açık havada",
+    ]),
+    quick("Mesafe bittiğinde ilk ortak rutininiz hangisi olsun?", [
+      "Birlikte kahvaltı",
+      "Akşam yürüyüşü",
+      "Film gecesi",
+    ]),
+    quick("Şu an sevgini en çok nasıl göstermek istersin?", [
+      "Güzel bir söz",
+      "Küçük bir sürpriz",
+      "Zaman ayırmak",
+    ]),
+    quick("Zor bir gününde partnerinden ilk ne beklersin?", [
+      "Beni dinlemesi",
+      "Beni güldürmesi",
+      "Biraz alan vermesi",
+    ]),
+    quick("Uzak mesafede en değerli günlük rutin hangisi?", [
+      "Günaydın mesajı",
+      "Günün fotoğrafı",
+      "Akşam araması",
+    ]),
+    quick("Aynı anda hangisini yapmak daha keyifli olur?", [
+      "Kahve içmek",
+      "Film izlemek",
+      "Yemek hazırlamak",
+    ]),
+    quick("Çevrim içi buluşma için hangisini seçersin?", [
+      "Oyun gecesi",
+      "Film gecesi",
+      "Soru gecesi",
+    ]),
+    quick("Bir iddiayı kaybeden hangisini yapsın?", [
+      "Şarkı söylesin",
+      "Komik fotoğraf atsın",
+      "Üç iltifat etsin",
+    ]),
+    quick("Birlikte yeni bir şey öğrenecek olsanız hangisi?", [
+      "Yeni bir dil",
+      "Yemek yapmak",
+      "Dans etmek",
+    ]),
+    quick("Plansız boş bir günü nasıl geçirirdin?", [
+      "Küçük bir gezi",
+      "Evde dinlenmek",
+      "Yeni bir yer keşfetmek",
+    ]),
+    quick("Ortak çalma listenizin havası nasıl olsun?", [
+      "Romantik",
+      "Enerjik",
+      "Nostaljik",
+    ]),
+    quick("Birlikte çekilecek fotoğrafta hangisini seçersin?", [
+      "Doğal bir an",
+      "Klasik selfie",
+      "Komik poz",
+    ]),
+    quick("İlk uzun tatiliniz için hangisini seçersin?", [
+      "Deniz tatili",
+      "Doğa kaçamağı",
+      "Şehir gezisi",
+    ]),
+    quick("Hayalinizdeki ev nerede olsun?", [
+      "Şehir merkezinde",
+      "Denize yakın",
+      "Doğanın içinde",
+    ]),
+    quick("Gelecekteki pazar sabahınız nasıl başlasın?", [
+      "Uzun kahvaltı",
+      "Sabah yürüyüşü",
+      "Yatakta dinlenmek",
+    ]),
+    quick("Bir başarıyı birlikte nasıl kutlamak istersin?", [
+      "Güzel bir yemek",
+      "Kısa bir gezi",
+      "Evde özel bir akşam",
+    ]),
+    quick("Ortak bir gelenek başlatsanız hangisi olsun?", [
+      "Aylık randevu",
+      "Yıllık mektup",
+      "Fotoğraf albümü",
+    ]),
+    quick("Birlikte küçük bir proje yapsanız hangisi?", [
+      "Ortak çalma listesi",
+      "Gezi haritası",
+      "Tarif defteri",
+    ]),
+    quick("Bir anlaşmazlık olduğunda ilk adım ne olsun?", [
+      "Hemen konuşmak",
+      "Biraz sakinleşmek",
+      "Mesajlaşıp sonra konuşmak",
+    ]),
+    quick("Uzakken kendini en yakın nasıl hissedersin?", [
+      "Sesli aramada",
+      "Görüntülü aramada",
+      "Uzun mesajlaşırken",
+    ]),
+    quick("Bir özrü senin için en anlamlı yapan nedir?", [
+      "Açıkça konuşmak",
+      "Davranışı değiştirmek",
+      "İkisini de yapmak",
+    ]),
+    quick("Özel bir günde seni en çok hangisi mutlu eder?", [
+      "Planlı sürpriz",
+      "Küçük bir detay",
+      "Birlikte zaman",
+    ]),
+    quick("Geleceğinizle ilgili önce hangisini planlamak istersin?", [
+      "Aynı şehir",
+      "Ortak tatil",
+      "Günlük rutinler",
+    ]),
+    quick("Bu geceyi hangisiyle bitirmek istersin?", [
+      "Tatlı bir ses kaydı",
+      "Sonraki planı yapmak",
+      "İyi geceler araması",
+    ]),
+    quick("Günaydın mesajı mı, iyi geceler mesajı mı?", [
+      "Günaydın",
+      "İyi geceler",
+    ]),
+    quick("Buluşma planı nasıl olsun?", [
+      "Önceden planlı",
+      "Tamamen spontane",
+    ]),
+    quick("Birlikte dinlenmek için hangisini seçersin?", [
+      "Sessizce konuşmak",
+      "Müzik dinlemek",
+      "Film izlemek",
+    ]),
   ],
   quiz: [
     choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Zor bir günün sonunda hangisi bana daha iyi gelir?", ["Uzun bir konuşma", "Biraz yalnız kalmak", "Komik bir şey izlemek", "Sessizce yanında olmak"]),

@@ -401,11 +401,16 @@ export async function getRoomState(code: string, viewerId?: string | null) {
             revealed &&
             (activeRound.type === "uyum" ||
               activeRound.type === "hangimiz" ||
+              activeRound.type === "bes_saniye" ||
               activeRound.type === "hizli" ||
               activeRound.type === "tahmin" ||
               activeRound.type === "quiz" ||
               activeRound.type === "gelecek")
-              ? answerRows[0]?.answer === answerRows[1]?.answer
+              ? answerRows[0]?.answer === answerRows[1]?.answer &&
+                (activeRound.type !== "bes_saniye" ||
+                  answerRows.every(
+                    (response) => response.answer !== "Süre doldu",
+                  ))
               : null,
           pointsAwarded: scoring.byRound.get(activeRound.id) ?? {},
         }

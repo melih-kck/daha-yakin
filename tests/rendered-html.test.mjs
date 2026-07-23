@@ -55,3 +55,26 @@ test("keeps custom cards and resume access in durable room storage", async () =>
   assert.match(migration, /CREATE TABLE `custom_cards`/);
   assert.match(migration, /ADD `resume_token` text/);
 });
+
+test("uses curated tap choices for every five-second card", async () => {
+  const [bank, page] = await Promise.all([
+    readFile(new URL("../lib/game-bank.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  const quickSection = bank.slice(
+    bank.indexOf("bes_saniye: ["),
+    bank.indexOf("quiz: ["),
+  );
+
+  assert.match(bank, /const quick = \(prompt: string, options: string\[\]\)/);
+  assert.match(bank, /options\.length < 2/);
+  assert.match(bank, /options\.length > 3/);
+  assert.match(bank, /return choice\(\s*"bes_saniye"/);
+  assert.ok(
+    (quickSection.match(/\bquick\(/g) ?? []).length >= 30,
+    "expected at least 30 curated quick-choice cards",
+  );
+  assert.doesNotMatch(quickSection, /yaz\.|tek kelimeyle yaz|emoji yaz/i);
+  assert.match(page, /saniye içinde seçeneğine dokun/);
+  assert.match(page, /quick-choice-grid/);
+});

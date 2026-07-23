@@ -144,7 +144,7 @@ const MODES: Array<{
     id: "bes_saniye",
     icon: "⑤",
     name: "5 Saniyede Cevapla",
-    description: "Sayaç bitmeden aklına gelen ilk cevabı gönder.",
+    description: "Sayaç bitmeden 2–3 mantıklı seçenekten birine dokun.",
     tone: "amber",
   },
   {
@@ -1239,6 +1239,10 @@ export default function Home() {
   const activeMood =
     MOODS.find((mood) => mood.id === roomState.room.mood) ?? MOODS[0];
   const revealCopy = round?.revealed ? getRevealCopy(round) : null;
+  const quickExpiredCount =
+    round?.type === "bes_saniye" && round.revealed
+      ? round.answers.filter((item) => item.answer === "Süre doldu").length
+      : 0;
 
   return (
     <main className="game-shell">
@@ -1409,7 +1413,7 @@ export default function Home() {
                 aria-label={`${quickSeconds} saniye kaldı`}
               >
                 <span>{quickSeconds}</span>
-                <p>saniye içinde ilk aklına geleni yaz</p>
+                <p>saniye içinde seçeneğine dokun</p>
               </div>
             )}
             <h1>{round.prompt}</h1>
@@ -1427,11 +1431,18 @@ export default function Home() {
               </div>
             ) : round.inputType === "choice" ||
               round.inputType === "players" ? (
-              <div className="choice-grid">
+              <div
+                className={`choice-grid ${
+                  round.type === "bes_saniye" ? "quick-choice-grid" : ""
+                }`}
+              >
                 {round.options.map((option, index) => (
                   <button
                     key={option}
-                    disabled={busy}
+                    disabled={
+                      busy ||
+                      (round.type === "bes_saniye" && quickSeconds === 0)
+                    }
                     onClick={() => void submitAnswer(option)}
                   >
                     <small>{String.fromCharCode(65 + index)}</small>
@@ -1455,27 +1466,18 @@ export default function Home() {
                 <textarea
                   value={answer}
                   onChange={(event) => setAnswer(event.target.value)}
-                  placeholder={
-                    round.type === "bes_saniye"
-                      ? "Hemen yaz…"
-                      : "İçinden geldiği gibi yaz…"
-                  }
-                  rows={round.type === "bes_saniye" ? 3 : 5}
-                  maxLength={round.type === "bes_saniye" ? 100 : 500}
+                  placeholder="İçinden geldiği gibi yaz…"
+                  rows={5}
+                  maxLength={500}
                 />
                 <div className="answer-footer">
-                  <small>
-                    {answer.length}/{round.type === "bes_saniye" ? 100 : 500}
-                  </small>
+                  <small>{answer.length}/500</small>
                   <button
                     className="primary-button"
                     disabled={busy || !answer.trim()}
                     onClick={() => void submitAnswer()}
                   >
-                    {round.type === "bes_saniye"
-                      ? "Hemen gönder"
-                      : "Cevabı kilitle"}{" "}
-                    <span>→</span>
+                    Cevabı kilitle <span>→</span>
                   </button>
                 </div>
               </div>
@@ -1501,6 +1503,37 @@ export default function Home() {
               </article>
             ))}
           </div>
+          {round.type === "bes_saniye" && (
+            <div
+              className={`quick-result ${
+                round.matched ? "matched" : "different"
+              }`}
+            >
+              <span>
+                {quickExpiredCount === 2
+                  ? "⌛"
+                  : round.matched
+                    ? "♥"
+                    : "⚡"}
+              </span>
+              <div>
+                <strong>
+                  {quickExpiredCount === 2
+                    ? "Bu kez ikiniz de süreye yakalandınız."
+                    : quickExpiredCount === 1
+                      ? "Biriniz seçti, diğeriniz süreye yakalandı."
+                      : round.matched
+                        ? "Beş saniyede aynı seçimi yaptınız."
+                        : "Hızlı kararlarınız farklı çıktı."}
+                </strong>
+                <p>
+                  {quickExpiredCount
+                    ? "Sonraki turda seçeneğe tek dokunuş yeterli."
+                    : "Cevabınız dokunduğunuz anda kilitlendi."}
+                </p>
+              </div>
+            </div>
+          )}
           {roomState.room.playStyle === "rekabetci" && (
             <RoundPoints
               scores={roomState.scoreboard}
@@ -1704,10 +1737,24 @@ function getRevealCopy(round: ActiveRound) {
         };
   }
   if (round.type === "bes_saniye") {
-    return {
-      kicker: "SÜRE DOLDU",
-      title: "Aklınıza ilk gelenler burada.",
-    };
+    const expired = round.answers.filter(
+      (answer) => answer.answer === "Süre doldu",
+    ).length;
+    if (expired === 2) {
+      return {
+        kicker: "SÜRE DOLDU",
+        title: "Bu turda sayaç ikinizi de yakaladı.",
+      };
+    }
+    return round.matched
+      ? {
+          kicker: "HIZLI UYUM",
+          title: "Beş saniyede aynı seçimi yaptınız.",
+        }
+      : {
+          kicker: "HIZLI SEÇİMLER AÇILDI",
+          title: "İlk kararlarınız şimdi karşı karşıya.",
+        };
   }
   if (round.type === "hangimiz") {
     return round.matched
