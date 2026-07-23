@@ -125,6 +125,12 @@ const MODES: Array<{
 ];
 
 const STORAGE_KEY = "aramizda-session-v1";
+const ROUND_OPTIONS = [
+  { value: 4, label: "Kısa" },
+  { value: 8, label: "Standart" },
+  { value: 12, label: "Uzun" },
+  { value: 16, label: "Maraton" },
+] as const;
 
 function safeReadSession(): Session | null {
   if (typeof window === "undefined") return null;
@@ -164,6 +170,7 @@ export default function Home() {
   const [view, setView] = useState<"welcome" | "create" | "join">("welcome");
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
+  const [roundGoal, setRoundGoal] = useState(8);
   const [finalMessage, setFinalMessage] = useState(
     "Mesafe bazen aramıza yollar koyuyor ama hiçbir zaman kalplerimizin arasına giremiyor. İyi ki varsın, iyi ki biziz. ♥",
   );
@@ -242,6 +249,7 @@ export default function Home() {
         body: JSON.stringify({
           name: name.trim(),
           finalMessage: finalMessage.trim(),
+          finalGoal: roundGoal,
         }),
       });
       const data = (await response.json()) as Session & { error?: string };
@@ -432,6 +440,24 @@ export default function Home() {
                   autoComplete="name"
                 />
               </label>
+              <fieldset className="round-selector">
+                <legend>Kaç tur oynayalım?</legend>
+                <div className="round-count-options" role="group" aria-label="Tur sayısı">
+                  {ROUND_OPTIONS.map((option) => (
+                    <button
+                      type="button"
+                      key={option.value}
+                      className={roundGoal === option.value ? "selected" : ""}
+                      aria-pressed={roundGoal === option.value}
+                      onClick={() => setRoundGoal(option.value)}
+                    >
+                      <strong>{option.value}</strong>
+                      <span>{option.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <p>Final mesajı {roundGoal}. turun sonunda açılır.</p>
+              </fieldset>
               <label>
                 Finalde açılacak gizli mesaj
                 <textarea
@@ -441,8 +467,8 @@ export default function Home() {
                   rows={7}
                 />
                 <small>
-                  {finalMessage.length}/4000 karakter · 8 ortak turun sonunda
-                  ikiniz de göreceksiniz.
+                  {finalMessage.length}/4000 karakter · {roundGoal} ortak turun
+                  sonunda ikiniz de göreceksiniz.
                 </small>
               </label>
               <button className="primary-button full" disabled={busy}>

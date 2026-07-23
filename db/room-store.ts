@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 
-export const FINAL_GOAL = 8;
+export const DEFAULT_FINAL_GOAL = 8;
 
 type RoomRow = {
   id: string;
   code: string;
   host_player_id: string;
   final_message: string;
+  final_goal: number;
   current_round_id: number | null;
 };
 
@@ -50,6 +51,7 @@ export async function ensureSchema() {
       code TEXT NOT NULL UNIQUE,
       host_player_id TEXT NOT NULL,
       final_message TEXT NOT NULL,
+      final_goal INTEGER NOT NULL DEFAULT 8,
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -92,6 +94,17 @@ export async function ensureSchema() {
       "CREATE INDEX IF NOT EXISTS responses_round_idx ON responses(round_id)",
     ),
   ]);
+
+  const roomColumns = await db
+    .prepare("PRAGMA table_info(rooms)")
+    .all<{ name: string }>();
+  if (!roomColumns.results.some((column) => column.name === "final_goal")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN final_goal INTEGER NOT NULL DEFAULT 8",
+      )
+      .run();
+  }
 }
 
 export function getRawDb() {
@@ -138,6 +151,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
     .first<{ count: number }>();
 
   const completedRounds = Number(completed?.count ?? 0);
+  const finalGoal = room.final_goal ?? DEFAULT_FINAL_GOAL;
   let activeRound: RoundRow | null = null;
   let answerRows: ResponseRow[] = [];
 
@@ -172,9 +186,9 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       code: room.code,
       hostPlayerId: room.host_player_id,
       completedRounds,
-      finalUnlocked: completedRounds >= FINAL_GOAL,
-      finalMessage: completedRounds >= FINAL_GOAL ? room.final_message : null,
-      goal: FINAL_GOAL,
+      finalUnlocked: completedRounds >= finalGoal,
+      finalMessage: completedRounds >= finalGoal ? room.final_message : null,
+      goal: finalGoal,
     },
     players: players.map((player) => ({
       id: player.id,

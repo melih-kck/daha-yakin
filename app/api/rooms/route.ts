@@ -16,8 +16,12 @@ export async function POST(request: Request) {
     const payload = (await request.json()) as {
       name?: string;
       finalMessage?: string;
+      finalGoal?: number;
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
+    const finalGoal = [4, 8, 12, 16].includes(Number(payload.finalGoal))
+      ? Number(payload.finalGoal)
+      : 8;
     const finalMessage =
       payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
@@ -37,10 +41,10 @@ export async function POST(request: Request) {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO rooms (id, code, host_player_id, final_message)
-           VALUES (?, ?, ?, ?)`,
+          `INSERT INTO rooms (id, code, host_player_id, final_message, final_goal)
+           VALUES (?, ?, ?, ?, ?)`,
         )
-        .bind(roomId, code, playerId, finalMessage),
+        .bind(roomId, code, playerId, finalMessage, finalGoal),
       db
         .prepare(
           `INSERT INTO players (id, room_id, name, slot)

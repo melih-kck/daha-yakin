@@ -1,0 +1,1 @@
+ALTER TABLE `rooms` ADD `final_goal` integer DEFAULT 8 NOT NULL;
