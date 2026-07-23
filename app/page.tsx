@@ -30,6 +30,25 @@ type ActiveRound = {
   matched: boolean | null;
 };
 
+type HistoryItem = {
+  id: number;
+  number: number;
+  type: GameMode;
+  title: string;
+  prompt: string;
+  createdAt: string;
+  matched: boolean | null;
+  answers: Answer[];
+};
+
+type HistoryState = {
+  room: {
+    code: string;
+    playerNames: string[];
+  };
+  items: HistoryItem[];
+};
+
 type RoomState = {
   room: {
     code: string;
@@ -226,6 +245,9 @@ export default function Home() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [finalDismissed, setFinalDismissed] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyState, setHistoryState] = useState<HistoryState | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
 
   useEffect(() => {
     const stored = safeReadSession();
@@ -401,6 +423,31 @@ export default function Home() {
     }
   }
 
+  async function openHistory() {
+    if (!session) return;
+    setHistoryOpen(true);
+    setHistoryBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/rooms/${session.code}/history?playerId=${encodeURIComponent(session.playerId)}`,
+        { cache: "no-store" },
+      );
+      const data = (await response.json()) as HistoryState & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Hikâyeniz açılamadı.");
+      }
+      setHistoryState(data);
+    } catch (caught) {
+      setHistoryOpen(false);
+      setError(
+        caught instanceof Error ? caught.message : "Hikâyeniz açılamadı.",
+      );
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
   function leaveRoom() {
     window.localStorage.removeItem(STORAGE_KEY);
     window.history.replaceState({}, "", window.location.pathname);
@@ -408,6 +455,8 @@ export default function Home() {
     setRoomState(null);
     setView("welcome");
     setFinalDismissed(false);
+    setHistoryOpen(false);
+    setHistoryState(null);
     setError("");
     setNotice("");
   }
@@ -646,6 +695,16 @@ export default function Home() {
         <div className="mood-chip">
           <span>{activeMood.icon}</span> {activeMood.name}
         </div>
+        <button
+          className={`history-button ${historyOpen ? "active" : ""}`}
+          disabled={historyBusy}
+          onClick={() =>
+            historyOpen ? setHistoryOpen(false) : void openHistory()
+          }
+        >
+          <span>◫</span>
+          {historyOpen ? "oyuna dön" : "hikâyemiz"}
+        </button>
         <button className="exit-button" onClick={leaveRoom} aria-label="Odadan çık">
           çıkış
         </button>
@@ -681,7 +740,14 @@ export default function Home() {
         </div>
       </section>
 
-      {waitingForPartner ? (
+      {historyOpen ? (
+        <HistoryView
+          history={historyState}
+          compatibility={roomState.compatibility}
+          loading={historyBusy}
+          onClose={() => setHistoryOpen(false)}
+        />
+      ) : waitingForPartner ? (
         <section className="waiting-room">
           <span className="section-kicker">ÖZEL ODAN HAZIR</span>
           <h1>Şimdi onu<br />yanına çağır.</h1>
@@ -922,6 +988,22 @@ export default function Home() {
             </div>
             <i>↗</i>
           </button>
+          <button
+            className="story-button"
+            disabled={historyBusy}
+            onClick={() => void openHistory()}
+          >
+            <span>◫</span>
+            <div>
+              <b>Bizim Hikâyemiz</b>
+              <small>
+                {roomState.room.completedRounds
+                  ? `${roomState.room.completedRounds} ortak anıyı yeniden aç`
+                  : "İlk ortak anınız burada birikecek"}
+              </small>
+            </div>
+            <i>→</i>
+          </button>
         </section>
       )}
 
@@ -933,6 +1015,132 @@ export default function Home() {
         </div>
       )}
     </main>
+  );
+}
+
+function formatHistoryDate(value: string) {
+  const normalized = value.includes("T")
+    ? value
+    : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("tr-TR", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function HistoryView({
+  history,
+  compatibility,
+  loading,
+  onClose,
+}: {
+  history: HistoryState | null;
+  compatibility: RoomState["compatibility"];
+  loading: boolean;
+  onClose: () => void;
+}) {
+  if (loading && !history) {
+    return (
+      <section className="history-stage history-loading">
+        <div className="pulse-heart">♥</div>
+        <p>Ortak anılarınız hazırlanıyor…</p>
+      </section>
+    );
+  }
+
+  const items = history?.items ?? [];
+
+  return (
+    <section className="history-stage">
+      <div className="history-heading">
+        <div>
+          <span className="section-kicker">ORTAK HATIRA DEFTERİ</span>
+          <h1>Bizim<br /><em>Hikâyemiz.</em></h1>
+          <p>
+            Her tamamlanan tur burada kalır. Sorularınız, cevaplarınız ve aynı
+            frekansta buluştuğunuz anlar yalnızca ikinize aittir.
+          </p>
+        </div>
+        <div className="history-summary">
+          <article>
+            <span>{String(items.length).padStart(2, "0")}</span>
+            <p>biriken ortak anı</p>
+          </article>
+          <article>
+            <span>
+              {compatibility.played ? `%${compatibility.percentage}` : "—"}
+            </span>
+            <p>
+              {compatibility.played
+                ? `${compatibility.matches}/${compatibility.played} uyum`
+                : "ilk uyum turunu bekliyor"}
+            </p>
+          </article>
+        </div>
+      </div>
+
+      {items.length ? (
+        <div className="history-timeline">
+          {items.map((item) => {
+            const mode = MODES.find((entry) => entry.id === item.type);
+            return (
+              <article className="history-card" key={item.id}>
+                <div className="history-marker" aria-hidden="true">
+                  <span>{String(item.number).padStart(2, "0")}</span>
+                </div>
+                <div className="history-content">
+                  <header>
+                    <span>
+                      <i>{mode?.icon ?? "✦"}</i>
+                      {mode?.name ?? item.title}
+                    </span>
+                    <time>{formatHistoryDate(item.createdAt)}</time>
+                  </header>
+                  <h2>{item.prompt}</h2>
+                  <div className="history-answers">
+                    {item.answers.map((answer) => (
+                      <div key={answer.playerId}>
+                        <b>
+                          <span>{answer.playerName.charAt(0).toUpperCase()}</span>
+                          {answer.playerName}
+                        </b>
+                        <p>{answer.answer}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {item.type === "uyum" && (
+                    <p
+                      className={`history-match ${item.matched ? "matched" : ""}`}
+                    >
+                      {item.matched
+                        ? "♥ Bu tur aynı frekansta buluştunuz."
+                        : "✦ Bu tur farklı düşündünüz; hikâyeniz yine büyüdü."}
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="history-empty">
+          <span>◫</span>
+          <h2>İlk sayfanız henüz boş.</h2>
+          <p>Bir turu birlikte tamamladığınızda cevaplarınız burada kalacak.</p>
+        </div>
+      )}
+
+      <button className="primary-button history-back" onClick={onClose}>
+        Oyuna dön <span>→</span>
+      </button>
+      <p className="privacy-note">
+        Bu sayfayı yalnızca oda koduyla bağlı olan iki kişi görebilir.
+      </p>
+    </section>
   );
 }
 
