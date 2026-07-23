@@ -5,6 +5,17 @@ import {
   getRawDb,
 } from "../../../../../db/room-store";
 
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function randomResumeToken() {
+  const values = new Uint32Array(8);
+  crypto.getRandomValues(values);
+  return Array.from(
+    values,
+    (value) => ALPHABET[value % ALPHABET.length],
+  ).join("");
+}
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ code: string }> },
@@ -35,15 +46,16 @@ export async function POST(
     }
 
     const playerId = crypto.randomUUID();
+    const resumeToken = randomResumeToken();
     await getRawDb()
       .prepare(
-        "INSERT INTO players (id, room_id, name, slot) VALUES (?, ?, ?, 2)",
+        "INSERT INTO players (id, room_id, name, slot, resume_token) VALUES (?, ?, ?, 2, ?)",
       )
-      .bind(playerId, room.id, name)
+      .bind(playerId, room.id, name, resumeToken)
       .run();
 
     return Response.json(
-      { code, playerId, playerName: name },
+      { code, playerId, playerName: name, resumeToken },
       { status: 201 },
     );
   } catch (error) {

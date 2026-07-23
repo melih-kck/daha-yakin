@@ -3,16 +3,36 @@ import {
   getDefaultModesForMood,
   isGameMood,
   normalizeGameModes,
+  type GameMode,
 } from "../../../lib/game-bank";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function randomCode() {
-  const values = new Uint32Array(6);
+function randomCode(length = 6) {
+  const values = new Uint32Array(length);
   crypto.getRandomValues(values);
   return Array.from(values, (value) => ALPHABET[value % ALPHABET.length]).join(
     "",
   );
+}
+
+type CustomCardInput = {
+  kind: "soru" | "gorev";
+  prompt: string;
+};
+
+function normalizeCustomCards(value: unknown): CustomCardInput[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const candidate = item as { kind?: unknown; prompt?: unknown };
+    const kind = candidate.kind === "gorev" ? "gorev" : "soru";
+    const prompt =
+      typeof candidate.prompt === "string"
+        ? candidate.prompt.trim().slice(0, 280)
+        : "";
+    return prompt ? [{ kind, prompt }] : [];
+  });
 }
 
 export async function POST(request: Request) {
@@ -25,19 +45,30 @@ export async function POST(request: Request) {
       mood?: string;
       modePool?: unknown;
       playStyle?: string;
+      customPackName?: string;
+      customCards?: unknown;
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
     const finalGoal = [4, 8, 12, 16].includes(Number(payload.finalGoal))
       ? Number(payload.finalGoal)
       : 8;
     const mood = isGameMood(payload.mood) ? payload.mood : "karisik";
+    const customCards = normalizeCustomCards(payload.customCards);
     const requestedModes = normalizeGameModes(payload.modePool);
-    const modePool =
+    let modePool: GameMode[] =
       payload.modePool === undefined
         ? getDefaultModesForMood(mood)
         : requestedModes;
+    if (!customCards.length) {
+      modePool = modePool.filter((mode) => mode !== "ozel");
+    } else if (payload.modePool === undefined && !modePool.includes("ozel")) {
+      modePool = [...modePool, "ozel"];
+    }
     const playStyle =
       payload.playStyle === "rekabetci" ? "rekabetci" : "sakin";
+    const customPackName =
+      payload.customPackName?.trim().slice(0, 40) ||
+      "Bizim Gizli Paketimiz";
     const finalMessage =
       payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
@@ -60,12 +91,13 @@ export async function POST(request: Request) {
     const db = getRawDb();
     const roomId = crypto.randomUUID();
     const playerId = crypto.randomUUID();
+    const resumeToken = randomCode(8);
     await db.batch([
       db
         .prepare(
           `INSERT INTO rooms
-            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool, play_style)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool, play_style, custom_pack_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           roomId,
@@ -76,17 +108,27 @@ export async function POST(request: Request) {
           mood,
           JSON.stringify(modePool),
           playStyle,
+          customPackName,
         ),
       db
         .prepare(
-          `INSERT INTO players (id, room_id, name, slot)
-           VALUES (?, ?, ?, 1)`,
+          `INSERT INTO players (id, room_id, name, slot, resume_token)
+           VALUES (?, ?, ?, 1, ?)`,
         )
-        .bind(playerId, roomId, name),
+        .bind(playerId, roomId, name, resumeToken),
+      ...customCards.map((card) =>
+        db
+          .prepare(
+            `INSERT INTO custom_cards
+              (room_id, created_by_player_id, kind, prompt)
+             VALUES (?, ?, ?, ?)`,
+          )
+          .bind(roomId, playerId, card.kind, card.prompt),
+      ),
     ]);
 
     return Response.json(
-      { code, playerId, playerName: name },
+      { code, playerId, playerName: name, resumeToken },
       { status: 201 },
     );
   } catch (error) {

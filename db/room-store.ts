@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import {
-  GAME_MODES,
+  BUILT_IN_GAME_MODES,
   normalizeGameModes,
   type GameMode,
 } from "../lib/game-bank";
 
 export const DEFAULT_FINAL_GOAL = 8;
-const DEFAULT_MODE_POOL_JSON = JSON.stringify(GAME_MODES);
+const DEFAULT_MODE_POOL_JSON = JSON.stringify(BUILT_IN_GAME_MODES);
 
 type RoomRow = {
   id: string;
@@ -17,6 +17,7 @@ type RoomRow = {
   game_mood: string;
   mode_pool: string;
   play_style: string;
+  custom_pack_name: string;
   current_round_id: number | null;
 };
 
@@ -25,6 +26,7 @@ type PlayerRow = {
   room_id: string;
   name: string;
   slot: number;
+  resume_token: string | null;
 };
 
 type RoundRow = {
@@ -48,6 +50,7 @@ type ResponseRow = {
 type ScoreResponseRow = {
   round_id: number;
   type: string;
+  input_type: string;
   target_player_id: string | null;
   player_id: string;
   answer: string;
@@ -73,6 +76,7 @@ export async function ensureSchema() {
       game_mood TEXT NOT NULL DEFAULT 'karisik',
       mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}',
       play_style TEXT NOT NULL DEFAULT 'sakin',
+      custom_pack_name TEXT NOT NULL DEFAULT 'Bizim Gizli Paketimiz',
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -82,6 +86,7 @@ export async function ensureSchema() {
       room_id TEXT NOT NULL,
       name TEXT NOT NULL,
       slot INTEGER NOT NULL,
+      resume_token TEXT,
       joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(room_id, slot)
@@ -108,12 +113,23 @@ export async function ensureSchema() {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(round_id, player_id)
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS custom_cards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+      room_id TEXT NOT NULL,
+      created_by_player_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS players_room_idx ON players(room_id)",
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS rounds_room_idx ON rounds(room_id)"),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS responses_round_idx ON responses(round_id)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS custom_cards_room_idx ON custom_cards(room_id)",
     ),
   ]);
 
@@ -149,6 +165,30 @@ export async function ensureSchema() {
       )
       .run();
   }
+  if (!roomColumns.results.some((column) => column.name === "custom_pack_name")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN custom_pack_name TEXT NOT NULL DEFAULT 'Bizim Gizli Paketimiz'",
+      )
+      .run();
+  }
+
+  const playerColumns = await db
+    .prepare("PRAGMA table_info(players)")
+    .all<{ name: string }>();
+  if (!playerColumns.results.some((column) => column.name === "resume_token")) {
+    await db.prepare("ALTER TABLE players ADD COLUMN resume_token TEXT").run();
+  }
+  await db
+    .prepare(
+      "UPDATE players SET resume_token = upper(hex(randomblob(4))) WHERE resume_token IS NULL",
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE UNIQUE INDEX IF NOT EXISTS players_resume_token_unique ON players(resume_token)",
+    )
+    .run();
 
   const responseColumns = await db
     .prepare("PRAGMA table_info(responses)")
@@ -173,7 +213,9 @@ export async function findRoom(code: string) {
 
 export async function getPlayers(roomId: string) {
   const result = await database()
-    .prepare("SELECT id, room_id, name, slot FROM players WHERE room_id = ? ORDER BY slot")
+    .prepare(
+      "SELECT id, room_id, name, slot, resume_token FROM players WHERE room_id = ? ORDER BY slot",
+    )
     .bind(roomId)
     .all<PlayerRow>();
   return result.results;
@@ -225,12 +267,28 @@ export async function getRoomState(code: string, viewerId?: string | null) {
   const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
   const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
   const competitive = room.play_style === "rekabetci";
+  const customCardRows = await db
+    .prepare(
+      `SELECT created_by_player_id, COUNT(*) AS count
+       FROM custom_cards
+       WHERE room_id = ?
+       GROUP BY created_by_player_id`,
+    )
+    .bind(room.id)
+    .all<{ created_by_player_id: string; count: number }>();
+  const customCountByPlayer = new Map(
+    customCardRows.results.map((row) => [
+      row.created_by_player_id,
+      Number(row.count),
+    ]),
+  );
   const scoreRows = competitive
     ? await db
         .prepare(
           `SELECT
              r.id AS round_id,
              r.type,
+             r.input_type,
              r.target_player_id,
              x.player_id,
              x.answer,
@@ -285,6 +343,20 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       mood: room.game_mood ?? "karisik",
       modePool,
       playStyle: competitive ? "rekabetci" : "sakin",
+      resumeToken:
+        players.find((player) => player.id === viewerId)?.resume_token ?? null,
+      customPack: {
+        name: room.custom_pack_name ?? "Bizim Gizli Paketimiz",
+        count: customCardRows.results.reduce(
+          (total, row) => total + Number(row.count),
+          0,
+        ),
+        contributions: players.map((player) => ({
+          playerId: player.id,
+          playerName: player.name,
+          count: customCountByPlayer.get(player.id) ?? 0,
+        })),
+      },
     },
     compatibility: {
       played: compatibilityPlayed,
@@ -393,7 +465,10 @@ function calculateScores(players: PlayerRow[], rows: ScoreResponseRow[]) {
       continue;
     }
 
-    if (type === "gorev") {
+    if (
+      type === "gorev" ||
+      (type === "ozel" && answers[0].input_type === "done")
+    ) {
       answers.forEach((answer) => award(roundId, answer.player_id, 1));
     }
   }
@@ -404,9 +479,9 @@ function calculateScores(players: PlayerRow[], rows: ScoreResponseRow[]) {
 function parseModePool(value: string | null | undefined): GameMode[] {
   try {
     const modes = normalizeGameModes(JSON.parse(value ?? ""));
-    return modes.length ? modes : [...GAME_MODES];
+    return modes.length ? modes : [...BUILT_IN_GAME_MODES];
   } catch {
-    return [...GAME_MODES];
+    return [...BUILT_IN_GAME_MODES];
   }
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable react-hooks/set-state-in-effect -- room polling, device-session hydration, and the synchronized countdown intentionally update client state from effects */
+
 import {
   FormEvent,
   useCallback,
@@ -68,6 +70,16 @@ type RoomState = {
     mood: GameMood;
     modePool: GameMode[];
     playStyle: PlayStyle;
+    resumeToken: string | null;
+    customPack: {
+      name: string;
+      count: number;
+      contributions: Array<{
+        playerId: string;
+        playerName: string;
+        count: number;
+      }>;
+    };
   };
   compatibility: {
     played: number;
@@ -87,6 +99,7 @@ type Session = {
   code: string;
   playerId: string;
   playerName: string;
+  resumeToken?: string;
 };
 
 type GameMode =
@@ -100,7 +113,8 @@ type GameMode =
   | "gorev"
   | "hizli"
   | "gelecek"
-  | "emoji";
+  | "emoji"
+  | "ozel";
 
 type GameMood = "karisik" | "eglenceli" | "romantik" | "derin" | "cesur";
 type PlayStyle = "sakin" | "rekabetci";
@@ -189,9 +203,18 @@ const MODES: Array<{
     description: "Emojiler ve küçük ipuçlarıyla anlatın.",
     tone: "lime",
   },
+  {
+    id: "ozel",
+    icon: "✦",
+    name: "Bizim Gizli Paketimiz",
+    description: "Yalnızca ikinizin eklediği sürpriz soru ve görevler.",
+    tone: "violet",
+  },
 ];
 
 const STORAGE_KEY = "aramizda-session-v1";
+const RECENT_SESSION_KEY = "aramizda-recent-session-v1";
+const BUILT_IN_MODES = MODES.filter((mode) => mode.id !== "ozel");
 const ROUND_OPTIONS = [
   { value: 4, label: "Kısa" },
   { value: 8, label: "Standart" },
@@ -236,7 +259,7 @@ const MOODS: Array<{
   },
 ];
 const MOOD_MODE_DEFAULTS: Record<GameMood, GameMode[]> = {
-  karisik: MODES.map((mode) => mode.id),
+  karisik: BUILT_IN_MODES.map((mode) => mode.id),
   eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
   romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
   derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
@@ -247,6 +270,16 @@ function safeReadSession(): Session | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Session) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeReadRecentSession(): Session | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(RECENT_SESSION_KEY);
     return raw ? (JSON.parse(raw) as Session) : null;
   } catch {
     return null;
@@ -277,16 +310,30 @@ function HeartProgress({
 
 export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
+  const [recentSession, setRecentSession] = useState<Session | null>(null);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
-  const [view, setView] = useState<"welcome" | "create" | "join">("welcome");
+  const [view, setView] = useState<"welcome" | "create" | "join" | "resume">(
+    "welcome",
+  );
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [roundGoal, setRoundGoal] = useState(8);
   const [gameMood, setGameMood] = useState<GameMood>("karisik");
   const [playStyle, setPlayStyle] = useState<PlayStyle>("sakin");
   const [selectedModes, setSelectedModes] = useState<GameMode[]>(
-    MODES.map((mode) => mode.id),
+    BUILT_IN_MODES.map((mode) => mode.id),
   );
+  const [resumeToken, setResumeToken] = useState("");
+  const [customPackName, setCustomPackName] = useState(
+    "Bizim Gizli Paketimiz",
+  );
+  const [customCardKind, setCustomCardKind] = useState<"soru" | "gorev">(
+    "soru",
+  );
+  const [customCardPrompt, setCustomCardPrompt] = useState("");
+  const [customCards, setCustomCards] = useState<
+    Array<{ id: string; kind: "soru" | "gorev"; prompt: string }>
+  >([]);
   const [finalMessage, setFinalMessage] = useState(
     "Mesafe bazen aramıza yollar koyuyor ama hiçbir zaman kalplerimizin arasına giremiyor. İyi ki varsın, iyi ki biziz. ♥",
   );
@@ -297,6 +344,7 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [finalDismissed, setFinalDismissed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [packOpen, setPackOpen] = useState(false);
   const [historyState, setHistoryState] = useState<HistoryState | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [quickSeconds, setQuickSeconds] = useState(5);
@@ -305,6 +353,7 @@ export default function Home() {
 
   useEffect(() => {
     const stored = safeReadSession();
+    setRecentSession(safeReadRecentSession());
     const queryCode = new URLSearchParams(window.location.search).get("oda");
     if (stored) {
       setSession(stored);
@@ -327,6 +376,22 @@ export default function Home() {
         const data = (await response.json()) as RoomState & { error?: string };
         if (!response.ok) throw new Error(data.error || "Oda bulunamadı.");
         setRoomState(data);
+        if (
+          data.room.resumeToken &&
+          data.room.resumeToken !== session.resumeToken
+        ) {
+          const refreshed = {
+            ...session,
+            resumeToken: data.room.resumeToken,
+          };
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshed));
+          window.localStorage.setItem(
+            RECENT_SESSION_KEY,
+            JSON.stringify(refreshed),
+          );
+          setRecentSession(refreshed);
+          setSession(refreshed);
+        }
         setError("");
       } catch (caught) {
         if (!quiet) {
@@ -385,8 +450,10 @@ export default function Home() {
 
   function persistSession(next: Session) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(RECENT_SESSION_KEY, JSON.stringify(next));
     window.history.replaceState({}, "", `?oda=${next.code}`);
     setFinalDismissed(false);
+    setRecentSession(next);
     setSession(next);
   }
 
@@ -406,6 +473,11 @@ export default function Home() {
           mood: gameMood,
           modePool: selectedModes,
           playStyle,
+          customPackName: customPackName.trim(),
+          customCards: customCards.map(({ kind, prompt }) => ({
+            kind,
+            prompt,
+          })),
         }),
       });
       const data = (await response.json()) as Session & { error?: string };
@@ -444,10 +516,82 @@ export default function Home() {
     }
   }
 
+  async function resumeRoom(event: FormEvent) {
+    event.preventDefault();
+    const code = roomCode.trim().toUpperCase();
+    const token = resumeToken
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
+    if (code.length < 5 || token.length !== 8) {
+      return setError("Oda ve 8 haneli devam kodunu kontrol et.");
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${code}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resumeToken: token }),
+      });
+      const data = (await response.json()) as Session & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Oyuna devam edilemedi.");
+      }
+      persistSession(data);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Oyuna devam edilemedi.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function chooseMood(mood: GameMood) {
     setGameMood(mood);
-    setSelectedModes([...MOOD_MODE_DEFAULTS[mood]]);
+    setSelectedModes([
+      ...MOOD_MODE_DEFAULTS[mood],
+      ...(customCards.length ? (["ozel"] as GameMode[]) : []),
+    ]);
     setError("");
+  }
+
+  function addDraftCustomCard() {
+    const prompt = customCardPrompt.trim();
+    if (!prompt) {
+      setError("Özel kartın sorusunu veya görevini yazmalısın.");
+      return;
+    }
+    if (customCards.length >= 20) {
+      setError("Oda kurulurken en fazla 20 özel kart ekleyebilirsin.");
+      return;
+    }
+    setCustomCards((cards) => [
+      ...cards,
+      {
+        id: crypto.randomUUID(),
+        kind: customCardKind,
+        prompt: prompt.slice(0, 280),
+      },
+    ]);
+    if (!selectedModes.includes("ozel")) {
+      setSelectedModes((modes) => [...modes, "ozel"]);
+    }
+    setCustomCardPrompt("");
+    setError("");
+  }
+
+  function removeDraftCustomCard(id: string) {
+    setCustomCards((cards) => {
+      const next = cards.filter((card) => card.id !== id);
+      if (!next.length) {
+        setSelectedModes((modes) =>
+          modes.filter((mode) => mode !== "ozel"),
+        );
+      }
+      return next;
+    });
   }
 
   function toggleSelectedMode(mode: GameMode) {
@@ -548,9 +692,43 @@ export default function Home() {
     }
   }
 
+  async function addRoomCustomCard(
+    kind: "soru" | "gorev",
+    prompt: string,
+  ) {
+    if (!session) return false;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          kind,
+          prompt,
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Gizli kart eklenemedi.");
+      }
+      await loadRoom();
+      return true;
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Gizli kart eklenemedi.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function openHistory() {
     if (!session) return;
     setHistoryOpen(true);
+    setPackOpen(false);
     setHistoryBusy(true);
     setError("");
     try {
@@ -574,6 +752,13 @@ export default function Home() {
   }
 
   function leaveRoom() {
+    if (session) {
+      window.localStorage.setItem(
+        RECENT_SESSION_KEY,
+        JSON.stringify(session),
+      );
+      setRecentSession(session);
+    }
     window.localStorage.removeItem(STORAGE_KEY);
     window.history.replaceState({}, "", window.location.pathname);
     setSession(null);
@@ -581,6 +766,7 @@ export default function Home() {
     setView("welcome");
     setFinalDismissed(false);
     setHistoryOpen(false);
+    setPackOpen(false);
     setHistoryState(null);
     setError("");
     setNotice("");
@@ -637,6 +823,22 @@ export default function Home() {
               <button className="text-button" onClick={() => setView("join")}>
                 Kodum var, katıl <span>→</span>
               </button>
+              <button className="text-button" onClick={() => setView("resume")}>
+                Kaldığım yerden devam et <span>↻</span>
+              </button>
+              {recentSession && (
+                <button
+                  className="recent-session-button"
+                  onClick={() => persistSession(recentSession)}
+                >
+                  <span>↻</span>
+                  <div>
+                    <b>{recentSession.playerName} olarak devam et</b>
+                    <small>ODA {recentSession.code} · bu cihazda kayıtlı</small>
+                  </div>
+                  <i>→</i>
+                </button>
+              )}
             </div>
           )}
 
@@ -712,12 +914,103 @@ export default function Home() {
                 <p>Hava seçimi sana uygun bir oyun havuzu önerir.</p>
               </fieldset>
               <fieldset className="mode-pool-selector">
+                <div className="custom-pack-builder">
+                  <div className="custom-pack-heading">
+                    <span>
+                      <i>✦</i>
+                      <b>Kendi özel paketinizi hazırlayın</b>
+                    </span>
+                    <small>{customCards.length}/20 gizli kart</small>
+                  </div>
+                  <label>
+                    Paket adı
+                    <input
+                      value={customPackName}
+                      onChange={(event) =>
+                        setCustomPackName(event.target.value.slice(0, 40))
+                      }
+                      maxLength={40}
+                      placeholder="Bizim Gizli Paketimiz"
+                    />
+                  </label>
+                  <div
+                    className="custom-kind-options"
+                    role="group"
+                    aria-label="Özel kart türü"
+                  >
+                    <button
+                      type="button"
+                      className={customCardKind === "soru" ? "selected" : ""}
+                      onClick={() => setCustomCardKind("soru")}
+                    >
+                      ? Gizli soru
+                    </button>
+                    <button
+                      type="button"
+                      className={customCardKind === "gorev" ? "selected" : ""}
+                      onClick={() => setCustomCardKind("gorev")}
+                    >
+                      ✓ Ortak görev
+                    </button>
+                  </div>
+                  <textarea
+                    value={customCardPrompt}
+                    onChange={(event) =>
+                      setCustomCardPrompt(event.target.value.slice(0, 280))
+                    }
+                    maxLength={280}
+                    rows={3}
+                    placeholder={
+                      customCardKind === "soru"
+                        ? "Örn. Bende ilk dikkatini çeken şey neydi?"
+                        : "Örn. Birbirinize şimdi 20 saniyelik bir ses kaydı gönderin."
+                    }
+                    aria-label="Yeni özel kart"
+                  />
+                  <button
+                    type="button"
+                    className="add-custom-card"
+                    onClick={addDraftCustomCard}
+                  >
+                    Pakete gizlice ekle <span>＋</span>
+                  </button>
+                  {customCards.length > 0 && (
+                    <div className="custom-card-list">
+                      {customCards.map((card, index) => (
+                        <div key={card.id}>
+                          <span>
+                            {String(index + 1).padStart(2, "0")} ·{" "}
+                            {card.kind === "gorev" ? "GÖREV" : "SORU"}
+                          </span>
+                          <p>{card.prompt}</p>
+                          <button
+                            type="button"
+                            onClick={() => removeDraftCustomCard(card.id)}
+                            aria-label={`${index + 1}. kartı kaldır`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p>
+                    Partnerin odaya girdikten sonra o da kendi sürpriz kartlarını
+                    ekleyebilir. Metinler kart açılana kadar diğer tarafta
+                    görünmez.
+                  </p>
+                </div>
                 <div className="mode-pool-heading">
                   <legend>Hangi oyunlar sıraya girsin?</legend>
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedModes(MODES.map((mode) => mode.id));
+                      setSelectedModes([
+                        ...BUILT_IN_MODES.map((mode) => mode.id),
+                        ...(customCards.length
+                          ? (["ozel"] as GameMode[])
+                          : []),
+                      ]);
                       setError("");
                     }}
                   >
@@ -731,12 +1024,17 @@ export default function Home() {
                 >
                   {MODES.map((mode) => {
                     const selected = selectedModes.includes(mode.id);
+                    const unavailable =
+                      mode.id === "ozel" && customCards.length === 0;
                     return (
                       <button
                         type="button"
                         key={mode.id}
-                        className={selected ? `selected ${mode.tone}` : ""}
+                        className={`${selected ? `selected ${mode.tone}` : ""} ${
+                          unavailable ? "unavailable" : ""
+                        }`}
                         aria-pressed={selected}
+                        disabled={unavailable}
                         onClick={() => toggleSelectedMode(mode.id)}
                       >
                         <span>{selected ? "✓" : "+"}</span>
@@ -748,7 +1046,9 @@ export default function Home() {
                 </div>
                 <p>
                   <b>
-                    {selectedModes.length}/{MODES.length} oyun seçili.
+                    {selectedModes.length}/
+                    {BUILT_IN_MODES.length + (customCards.length ? 1 : 0)} oyun
+                    seçili.
                   </b>{" "}
                   Sistem hepsini dengeli biçimde karıştırır ve aynı oyunu mümkün
                   olduğunca art arda getirmez.
@@ -836,13 +1136,73 @@ export default function Home() {
             </form>
           )}
 
+          {view === "resume" && (
+            <form className="entry-card" onSubmit={resumeRoom}>
+              <button
+                type="button"
+                className="back-button"
+                onClick={() => setView("welcome")}
+              >
+                ← geri
+              </button>
+              <span className="step-label">KALDIĞIN YERDEN</span>
+              <h2>Odanız sizi hatırlıyor.</h2>
+              <p className="entry-explanation">
+                Oda kodunu ve sana özel devam kodunu yaz. Tamamladığınız turlar,
+                puanlar ve açık kart aynen kalır.
+              </p>
+              <label>
+                Oda kodu
+                <input
+                  className="code-input"
+                  value={roomCode}
+                  onChange={(event) =>
+                    setRoomCode(
+                      event.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 6),
+                    )
+                  }
+                  placeholder="AŞK123"
+                  maxLength={6}
+                  autoCapitalize="characters"
+                />
+              </label>
+              <label>
+                Sana özel devam kodu
+                <input
+                  className="resume-input"
+                  value={resumeToken}
+                  onChange={(event) =>
+                    setResumeToken(
+                      event.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 8),
+                    )
+                  }
+                  placeholder="KALP2026"
+                  maxLength={8}
+                  autoCapitalize="characters"
+                />
+                <small>
+                  Bu kod yalnızca sana aittir; partnerinin kodu farklıdır.
+                </small>
+              </label>
+              <button className="primary-button full" disabled={busy}>
+                {busy ? "Oda hatırlanıyor…" : "Kaldığım yerden aç"}
+              </button>
+            </form>
+          )}
+
           {error && <p className="form-error">{error}</p>}
         </section>
 
         <section className="feature-strip" aria-label="Oyun özellikleri">
           <div>
-            <span>11</span>
-            <p>farklı oyun modu</p>
+            <span>11+</span>
+            <p>oyun ve özel paket</p>
           </div>
           <div>
             <span>2</span>
@@ -903,6 +1263,16 @@ export default function Home() {
           <span>◫</span>
           {historyOpen ? "oyuna dön" : "hikâyemiz"}
         </button>
+        <button
+          className={`history-button pack-button ${packOpen ? "active" : ""}`}
+          onClick={() => {
+            setPackOpen((open) => !open);
+            setHistoryOpen(false);
+          }}
+        >
+          <span>✦</span>
+          {packOpen ? "oyuna dön" : "özel paket"}
+        </button>
         <button className="exit-button" onClick={leaveRoom} aria-label="Odadan çık">
           çıkış
         </button>
@@ -949,6 +1319,17 @@ export default function Home() {
           loading={historyBusy}
           onClose={() => setHistoryOpen(false)}
         />
+      ) : packOpen ? (
+        <CustomPackView
+          pack={roomState.room.customPack}
+          resumeToken={
+            roomState.room.resumeToken || session.resumeToken || ""
+          }
+          roomCode={roomState.room.code}
+          busy={busy}
+          onAdd={addRoomCustomCard}
+          onClose={() => setPackOpen(false)}
+        />
       ) : waitingForPartner ? (
         <section className="waiting-room">
           <span className="section-kicker">ÖZEL ODAN HAZIR</span>
@@ -961,6 +1342,31 @@ export default function Home() {
             <small>ODA KODU</small>
             <strong>{roomState.room.code}</strong>
             <span>{copied ? "kopyalandı ✓" : "paylaş ↗"}</span>
+          </button>
+          <button
+            className="resume-code-card"
+            onClick={async () => {
+              const token =
+                roomState.room.resumeToken || session.resumeToken || "";
+              if (!token) return;
+              await navigator.clipboard.writeText(
+                `${roomState.room.code} · ${token}`,
+              );
+              setNotice("Devam bilgilerin kopyalandı.");
+            }}
+          >
+            <small>SANA ÖZEL DEVAM KODU</small>
+            <strong>
+              {roomState.room.resumeToken || session.resumeToken || "Hazırlanıyor"}
+            </strong>
+            <span>kopyala ↗</span>
+          </button>
+          <button
+            className="text-button waiting-pack-link"
+            onClick={() => setPackOpen(true)}
+          >
+            Beklerken gizli pakete kart ekle{" "}
+            <span>({roomState.room.customPack.count}) →</span>
           </button>
           {notice && <p className="soft-notice">{notice}</p>}
           <div className="waiting-orbit" aria-hidden="true">
@@ -1242,6 +1648,24 @@ export default function Home() {
             </div>
             <i>→</i>
           </button>
+          <button
+            className="story-button pack-story-button"
+            onClick={() => {
+              setPackOpen(true);
+              setHistoryOpen(false);
+            }}
+          >
+            <span>✦</span>
+            <div>
+              <b>{roomState.room.customPack.name}</b>
+              <small>
+                {roomState.room.customPack.count
+                  ? `${roomState.room.customPack.count} sürpriz kart hazır`
+                  : "İkiniz de gizli soru veya görev ekleyebilirsiniz"}
+              </small>
+            </div>
+            <i>→</i>
+          </button>
         </section>
       )}
 
@@ -1257,6 +1681,17 @@ export default function Home() {
 }
 
 function getRevealCopy(round: ActiveRound) {
+  if (round.type === "ozel") {
+    return round.inputType === "done"
+      ? {
+          kicker: "GİZLİ GÖREV TAMAMLANDI",
+          title: "Bu kart yalnızca ikiniz içindi.",
+        }
+      : {
+          kicker: "ÖZEL PAKET AÇILDI",
+          title: "Sürpriz cevaplar artık birlikte.",
+        };
+  }
   if (round.type === "quiz" || round.type === "tahmin") {
     return round.matched
       ? {
@@ -1301,6 +1736,147 @@ function getRevealCopy(round: ActiveRound) {
     kicker: "CEVAPLAR AÇILDI",
     title: "İki ayrı cevap, tek hikâye.",
   };
+}
+
+function CustomPackView({
+  pack,
+  resumeToken,
+  roomCode,
+  busy,
+  onAdd,
+  onClose,
+}: {
+  pack: RoomState["room"]["customPack"];
+  resumeToken: string;
+  roomCode: string;
+  busy: boolean;
+  onAdd: (kind: "soru" | "gorev", prompt: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [kind, setKind] = useState<"soru" | "gorev">("soru");
+  const [prompt, setPrompt] = useState("");
+  const [added, setAdded] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  async function submitCard(event: FormEvent) {
+    event.preventDefault();
+    const value = prompt.trim();
+    if (!value) return;
+    const succeeded = await onAdd(kind, value);
+    if (!succeeded) return;
+    setPrompt("");
+    setAdded(true);
+    window.setTimeout(() => setAdded(false), 1800);
+  }
+
+  async function copyResumeDetails() {
+    if (!resumeToken) return;
+    await navigator.clipboard.writeText(
+      `Oda: ${roomCode}\nDevam kodum: ${resumeToken}`,
+    );
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  }
+
+  return (
+    <section className="custom-pack-stage">
+      <div className="pack-heading">
+        <div>
+          <span className="section-kicker">İKİNİZE ÖZEL KART DESTESİ</span>
+          <h1>{pack.name}</h1>
+          <p>
+            Bir soru veya ortak görev yaz. Kartın içeriği desteye kapalı girer;
+            sırası gelene kadar partnerin metni göremez.
+          </p>
+        </div>
+        <div className="pack-count">
+          <strong>{String(pack.count).padStart(2, "0")}</strong>
+          <span>gizli kart hazır</span>
+        </div>
+      </div>
+
+      <div className="pack-layout">
+        <form className="pack-form" onSubmit={submitCard}>
+          <div className="pack-kind-options" role="group" aria-label="Kart türü">
+            <button
+              type="button"
+              className={kind === "soru" ? "selected" : ""}
+              onClick={() => setKind("soru")}
+            >
+              <span>?</span>
+              <b>Gizli soru</b>
+              <small>İkiniz de yazarak cevaplayın.</small>
+            </button>
+            <button
+              type="button"
+              className={kind === "gorev" ? "selected" : ""}
+              onClick={() => setKind("gorev")}
+            >
+              <span>✓</span>
+              <b>Ortak görev</b>
+              <small>İkiniz de tamamlayınca açılsın.</small>
+            </button>
+          </div>
+          <label>
+            {kind === "soru" ? "Sürpriz sorun" : "Sürpriz görevin"}
+            <textarea
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value.slice(0, 280))}
+              maxLength={280}
+              rows={5}
+              placeholder={
+                kind === "soru"
+                  ? "Partnerinin oyun sırasında görmesini istediğin özel soru…"
+                  : "Aynı anda yapacağınız küçük ve tatlı bir görev…"
+              }
+            />
+          </label>
+          <div className="pack-form-footer">
+            <small>{prompt.length}/280 · içerik diğer tarafta gizli</small>
+            <button
+              className="primary-button"
+              disabled={busy || !prompt.trim()}
+            >
+              {added ? "Desteye eklendi ✓" : "Gizlice desteye ekle →"}
+            </button>
+          </div>
+        </form>
+
+        <aside className="pack-side">
+          <span className="section-kicker">KATKILAR</span>
+          {pack.contributions.map((player) => (
+            <div className="pack-contribution" key={player.playerId}>
+              <span>{player.playerName.charAt(0).toUpperCase()}</span>
+              <b>{player.playerName}</b>
+              <strong>{player.count}</strong>
+            </div>
+          ))}
+          <p>
+            Kartların metinleri burada listelenmez. Böylece ikiniz de birbirinize
+            gerçek bir sürpriz hazırlayabilirsiniz.
+          </p>
+          <button
+            className="resume-details-button"
+            type="button"
+            disabled={!resumeToken}
+            onClick={() => void copyResumeDetails()}
+          >
+            <span>↻</span>
+            <div>
+              <b>{copiedCode ? "Devam bilgilerin kopyalandı" : "Bu odayı kaybetme"}</b>
+              <small>
+                ODA {roomCode} · {resumeToken || "kod hazırlanıyor"}
+              </small>
+            </div>
+          </button>
+        </aside>
+      </div>
+
+      <button className="primary-button pack-back" onClick={onClose}>
+        Oyuna dön <span>→</span>
+      </button>
+    </section>
+  );
 }
 
 function Scoreboard({

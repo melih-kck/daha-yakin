@@ -9,7 +9,8 @@ export type GameMode =
   | "gorev"
   | "hizli"
   | "gelecek"
-  | "emoji";
+  | "emoji"
+  | "ozel";
 
 export type GameMood =
   | "karisik"
@@ -221,9 +222,13 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
     text("emoji", "Emoji Şifresi", "Aramızdaki mesafeyi komik bir benzetmeyle tarif et."),
     text("emoji", "Emoji Şifresi", "Partnerinin tahmin etmesi için ortak şarkınızı üç ipucuyla anlat."),
   ],
+  ozel: [],
 };
 
 export const GAME_MODES = Object.keys(GAME_BANK) as GameMode[];
+export const BUILT_IN_GAME_MODES = GAME_MODES.filter(
+  (mode) => mode !== "ozel",
+);
 export const GAME_MOODS: GameMood[] = [
   "karisik",
   "eglenceli",
@@ -233,7 +238,7 @@ export const GAME_MOODS: GameMood[] = [
 ];
 
 const MOOD_MODES: Record<GameMood, GameMode[]> = {
-  karisik: GAME_MODES,
+  karisik: BUILT_IN_GAME_MODES,
   eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
   romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
   derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
@@ -352,5 +357,8 @@ export function chooseCard(
     : themedCards.length
       ? themedCards
       : GAME_BANK[mode];
+  if (!pool.length) {
+    throw new Error("Bu özel pakette henüz oynanacak kart yok.");
+  }
   return pool[Math.floor(Math.random() * pool.length)];
 }

@@ -5,12 +5,13 @@ import {
   getRawDb,
 } from "../../../../../db/room-store";
 import {
+  BUILT_IN_GAME_MODES,
   chooseCard,
   chooseRandomMode,
-  GAME_MODES,
   isGameMode,
   isGameMood,
   normalizeGameModes,
+  type GameCard,
   type GameMode,
 } from "../../../../../lib/game-bank";
 
@@ -75,11 +76,43 @@ export async function POST(
     const mode = isGameMode(payload.mode)
       ? payload.mode
       : chooseRandomMode(modePool, playedModes);
-    const card = chooseCard(
-      mode,
-      used.results.slice(-24).map((row) => row.prompt),
-      mood,
-    );
+    let card: GameCard;
+    if (mode === "ozel") {
+      const customCards = await db
+        .prepare(
+          "SELECT kind, prompt FROM custom_cards WHERE room_id = ? ORDER BY id ASC",
+        )
+        .bind(room.id)
+        .all<{ kind: string; prompt: string }>();
+      if (!customCards.results.length) {
+        return Response.json(
+          { error: "Özel pakette henüz oynanacak kart yok." },
+          { status: 409 },
+        );
+      }
+      const usedCustomPrompts = new Set(
+        used.results
+          .filter((row) => row.type === "ozel")
+          .map((row) => row.prompt),
+      );
+      const unusedCards = customCards.results.filter(
+        (item) => !usedCustomPrompts.has(item.prompt),
+      );
+      const pool = unusedCards.length ? unusedCards : customCards.results;
+      const customCard = pool[Math.floor(Math.random() * pool.length)];
+      card = {
+        type: "ozel",
+        title: room.custom_pack_name || "Bizim Gizli Paketimiz",
+        prompt: customCard.prompt,
+        inputType: customCard.kind === "gorev" ? "done" : "text",
+      };
+    } else {
+      card = chooseCard(
+        mode,
+        used.results.slice(-24).map((row) => row.prompt),
+        mood,
+      );
+    }
     const options =
       card.inputType === "players"
         ? players.map((player) => player.name)
@@ -140,8 +173,8 @@ export async function POST(
 function parseModePool(value: string | null | undefined): GameMode[] {
   try {
     const modes = normalizeGameModes(JSON.parse(value ?? ""));
-    return modes.length ? modes : [...GAME_MODES];
+    return modes.length ? modes : [...BUILT_IN_GAME_MODES];
   } catch {
-    return [...GAME_MODES];
+    return [...BUILT_IN_GAME_MODES];
   }
 }

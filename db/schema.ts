@@ -16,6 +16,9 @@ export const rooms = sqliteTable(
         '["uyum","tahmin","sohbet","ani","gorev","hizli","gelecek","emoji"]',
       ),
     playStyle: text("play_style").notNull().default("sakin"),
+    customPackName: text("custom_pack_name")
+      .notNull()
+      .default("Bizim Gizli Paketimiz"),
     currentRoundId: integer("current_round_id"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -30,13 +33,24 @@ export const players = sqliteTable(
     roomId: text("room_id").notNull(),
     name: text("name").notNull(),
     slot: integer("slot").notNull(),
+    resumeToken: text("resume_token"),
     joinedAt: text("joined_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
     uniqueIndex("players_room_slot_unique").on(table.roomId, table.slot),
+    uniqueIndex("players_resume_token_unique").on(table.resumeToken),
   ],
 );
+
+export const customCards = sqliteTable("custom_cards", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  roomId: text("room_id").notNull(),
+  createdByPlayerId: text("created_by_player_id").notNull(),
+  kind: text("kind").notNull(),
+  prompt: text("prompt").notNull(),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
 
 export const rounds = sqliteTable("rounds", {
   id: integer("id").primaryKey({ autoIncrement: true }),
