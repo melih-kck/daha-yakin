@@ -8,6 +8,13 @@ export type GameMode =
   | "gelecek"
   | "emoji";
 
+export type GameMood =
+  | "karisik"
+  | "eglenceli"
+  | "romantik"
+  | "derin"
+  | "cesur";
+
 export type GameCard = {
   type: GameMode;
   title: string;
@@ -158,15 +165,101 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
 };
 
 export const GAME_MODES = Object.keys(GAME_BANK) as GameMode[];
+export const GAME_MOODS: GameMood[] = [
+  "karisik",
+  "eglenceli",
+  "romantik",
+  "derin",
+  "cesur",
+];
+
+const MOOD_MODES: Record<GameMood, GameMode[]> = {
+  karisik: GAME_MODES,
+  eglenceli: ["uyum", "tahmin", "gorev", "hizli", "emoji"],
+  romantik: ["uyum", "sohbet", "ani", "gorev", "gelecek"],
+  derin: ["uyum", "tahmin", "sohbet", "ani", "gelecek"],
+  cesur: ["uyum", "tahmin", "sohbet", "gorev", "hizli"],
+};
+
+const MOOD_BANK: Record<Exclude<GameMood, "karisik">, GameCard[]> = {
+  eglenceli: [
+    choice("uyum", "Aynı Kahkaha", "Birlikte saçma bir yarışmaya katılsak hangisini kazanırdık?", ["En kötü dans", "En komik selfie", "En hızlı atıştırma", "En tuhaf hikâye"]),
+    choice("uyum", "Aynı Kahkaha", "İlişkimizin komedi dizisindeki bölüm adı ne olurdu?", ["İnternet Yine Gitti", "Kim Önce Özledi?", "Uyuyakalan Kazanır", "Mesafe Bize Söker mi?"]),
+    choice("tahmin", "Beni Güldür", "Partnerin görüntülü aramada en çok neye güler?", ["Dil sürçmesine", "Komik filtreye", "Eski fotoğrafa", "Kötü şakaya"]),
+    choice("tahmin", "Beni Güldür", "Partnerin bir günlüğüne hangi süper gücü seçerdi?", ["Işınlanmak", "Zihin okumak", "Görünmez olmak", "Zamanı durdurmak"]),
+    task("30 saniye içinde odanızdaki en tuhaf eşyayı bulun ve kameraya aynı anda gösterin."),
+    task("Birbirinizin taklidini 20 saniye yapın; ilk gülen küçük bir kalp borçlansın."),
+    choice("hizli", "Kahkaha Turu", "Birlikte karaoke mi, dans oyunu mu?", ["Karaoke", "Dans oyunu"]),
+    text("emoji", "Emoji Karmaşası", "Partnerini güldürecek tamamen emojilerden oluşan mini bir hikâye yaz."),
+  ],
+  romantik: [
+    choice("uyum", "Kalpten Kalbe", "Şu an aynı yerde olsaydık ilk ne yapmak isterdik?", ["Sarılmak", "El ele yürümek", "Birlikte yemek", "Sessizce yan yana durmak"]),
+    choice("uyum", "Kalpten Kalbe", "Bizi anlatan en romantik manzara hangisi?", ["Gün batımı", "Yıldızlı gece", "Yağmurlu sokak", "Deniz kıyısı"]),
+    text("sohbet", "Kalpten Bir Cümle", "Bende sana kendini en çok seviliyor hissettiren küçük davranış hangisi?"),
+    text("sohbet", "Kalpten Bir Cümle", "Şu an kulağıma tek bir romantik cümle fısıldayabilsen ne söylerdin?"),
+    text("ani", "Bizim En Güzel Anımız", "Bana baktığında zamanın yavaşladığını hissettiğin bir anı anlat."),
+    text("ani", "Bizim En Güzel Anımız", "Birlikte yaşadığımız hangi küçük anı sonsuza kadar saklamak istersin?"),
+    task("Bir dakika ayırın ve birbirinize bugün neden yeniden âşık olduğunuzu anlatan kısa bir ses kaydı gönderin."),
+    choice("gelecek", "Bir Sonraki Buluşma", "Kavuştuğumuz ilk akşam nasıl başlasın?", ["Uzun bir sarılma", "Sürpriz bir yemek", "Gece yürüyüşü", "Sadece yan yana oturmak"]),
+  ],
+  derin: [
+    choice("uyum", "Derin Uyum", "Bir ilişkide ikiniz için de en önemli güven işareti hangisi?", ["Açık konuşmak", "Sözünü tutmak", "Zor anda yanında olmak", "Alan tanımak"]),
+    choice("uyum", "Derin Uyum", "Bir sorun yaşadığımızda ilk ihtiyacımız hangisi?", ["Dinlenmek", "Anlaşılmak", "Biraz sakinleşmek", "Birlikte çözmek"]),
+    choice("tahmin", "Seni Anlamak", "Partnerin kendini kırgın hissettiğinde en çok neye ihtiyaç duyar?", ["Dinlenmeye", "Sarılmaya", "Açıklamaya", "Biraz zamana"]),
+    text("sohbet", "Gerçekten Konuşalım", "Bana daha kolay anlatabilmek istediğin ama kelimelere dökmekte zorlandığın bir duygu var mı?"),
+    text("sohbet", "Gerçekten Konuşalım", "İletişimimizde kendini daha güvende hissetmen için birlikte neyi değiştirebiliriz?"),
+    text("ani", "Bizi Büyüten Şey", "Aramızdaki bir zorluğun bize öğrettiği en değerli şeyi anlat."),
+    text("ani", "Bizi Büyüten Şey", "Seni gerçekten anladığımı hissettiğin bir anı hatırlıyor musun?"),
+    choice("gelecek", "Birlikte Büyümek", "Gelecekte ilişkimizi en çok hangi alışkanlık güçlendirir?", ["Düzenli açık sohbet", "Ortak hedefler", "Daha çok kaliteli zaman", "Küçük sürprizler"]),
+  ],
+  cesur: [
+    choice("uyum", "Cesur Uyum", "Bir sonraki görüntülü buluşmada hangisini yapmaya cesaret ederiz?", ["Birbirimize şarkı söylemek", "Çocukluk fotoğrafı göstermek", "Aşk mektubu okumak", "İlk buluşmayı canlandırmak"]),
+    choice("uyum", "Cesur Uyum", "Birbirimize şimdi hangi sürprizi yapmak daha heyecanlı olurdu?", ["Ansızın aramak", "Uzun ses kaydı", "Gizli mektup", "Buluşma planı"]),
+    choice("tahmin", "Cesur Tahmin", "Partnerin senden duymayı en çok hangi itirafı isterdi?", ["İlk ne zaman âşık oldum", "En çok neyi özlüyorum", "Gizli hayalim", "Onu neden seçtim"]),
+    text("sohbet", "Açık Kartlar", "Benden daha sık duymak istediğin ama söylemeye çekindiğin şey ne?"),
+    text("sohbet", "Açık Kartlar", "İlişkimizde daha cesur davranmamızı istediğin bir konu var mı?"),
+    task("Kamerayı açın ve 30 saniye boyunca hiç konuşmadan göz göze kalın; sonra ilk hissettiğiniz şeyi söyleyin."),
+    task("Birbirinize daha önce söylemediğiniz samimi bir iltifatı sesli olarak söyleyin."),
+    choice("hizli", "Cesur Seçim", "Şimdi hangisi: uzun bir itiraf mı, sürpriz bir plan mı?", ["İtiraf", "Sürpriz plan"]),
+  ],
+};
 
 export function isGameMode(value: unknown): value is GameMode {
   return typeof value === "string" && GAME_MODES.includes(value as GameMode);
 }
 
-export function chooseCard(mode: GameMode, usedPrompts: string[]) {
+export function isGameMood(value: unknown): value is GameMood {
+  return typeof value === "string" && GAME_MOODS.includes(value as GameMood);
+}
+
+export function chooseRandomMode(mood: GameMood) {
+  const modes = MOOD_MODES[mood];
+  return modes[Math.floor(Math.random() * modes.length)];
+}
+
+export function chooseCard(
+  mode: GameMode,
+  usedPrompts: string[],
+  mood: GameMood = "karisik",
+) {
+  const themedCards =
+    mood === "karisik"
+      ? []
+      : MOOD_BANK[mood].filter((card) => card.type === mode);
+  const unusedThemed = themedCards.filter(
+    (card) => !usedPrompts.includes(card.prompt),
+  );
+  if (unusedThemed.length) {
+    return unusedThemed[Math.floor(Math.random() * unusedThemed.length)];
+  }
+
   const available = GAME_BANK[mode].filter(
     (card) => !usedPrompts.includes(card.prompt),
   );
-  const pool = available.length ? available : GAME_BANK[mode];
+  const pool = available.length
+    ? available
+    : themedCards.length
+      ? themedCards
+      : GAME_BANK[mode];
   return pool[Math.floor(Math.random() * pool.length)];
 }

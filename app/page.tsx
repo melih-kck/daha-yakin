@@ -38,6 +38,12 @@ type RoomState = {
     finalUnlocked: boolean;
     finalMessage: string | null;
     goal: number;
+    mood: GameMood;
+  };
+  compatibility: {
+    played: number;
+    matches: number;
+    percentage: number;
   };
   players: Player[];
   round: ActiveRound | null;
@@ -59,6 +65,8 @@ type GameMode =
   | "gelecek"
   | "emoji";
 
+type GameMood = "karisik" | "eglenceli" | "romantik" | "derin" | "cesur";
+
 const MODES: Array<{
   id: GameMode;
   icon: string;
@@ -69,8 +77,8 @@ const MODES: Array<{
   {
     id: "uyum",
     icon: "≈",
-    name: "Aynı Frekans",
-    description: "Aynı anda seç, ne kadar eşleştiğinizi gör.",
+    name: "Ne Kadar Uyumluyuz?",
+    description: "Cevaplarınızı gizlice seçin, ortak frekansınızı görün.",
     tone: "coral",
   },
   {
@@ -131,6 +139,43 @@ const ROUND_OPTIONS = [
   { value: 12, label: "Uzun" },
   { value: 16, label: "Maraton" },
 ] as const;
+const MOODS: Array<{
+  id: GameMood;
+  icon: string;
+  name: string;
+  description: string;
+}> = [
+  {
+    id: "karisik",
+    icon: "✦",
+    name: "Karışık",
+    description: "Her duygudan biraz",
+  },
+  {
+    id: "eglenceli",
+    icon: "☺",
+    name: "Eğlenceli",
+    description: "Kahkaha ve enerji",
+  },
+  {
+    id: "romantik",
+    icon: "♥",
+    name: "Romantik",
+    description: "Kalpten sorular",
+  },
+  {
+    id: "derin",
+    icon: "◌",
+    name: "Derin",
+    description: "Gerçek sohbetler",
+  },
+  {
+    id: "cesur",
+    icon: "↗",
+    name: "Cesur",
+    description: "Açık ve iddialı",
+  },
+];
 
 function safeReadSession(): Session | null {
   if (typeof window === "undefined") return null;
@@ -171,6 +216,7 @@ export default function Home() {
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [roundGoal, setRoundGoal] = useState(8);
+  const [gameMood, setGameMood] = useState<GameMood>("karisik");
   const [finalMessage, setFinalMessage] = useState(
     "Mesafe bazen aramıza yollar koyuyor ama hiçbir zaman kalplerimizin arasına giremiyor. İyi ki varsın, iyi ki biziz. ♥",
   );
@@ -250,6 +296,7 @@ export default function Home() {
           name: name.trim(),
           finalMessage: finalMessage.trim(),
           finalGoal: roundGoal,
+          mood: gameMood,
         }),
       });
       const data = (await response.json()) as Session & { error?: string };
@@ -440,6 +487,27 @@ export default function Home() {
                   autoComplete="name"
                 />
               </label>
+              <fieldset className="mood-selector">
+                <legend>Bu gecenin havası nasıl olsun?</legend>
+                <div className="mood-options" role="group" aria-label="Oyun havası">
+                  {MOODS.map((mood) => (
+                    <button
+                      type="button"
+                      key={mood.id}
+                      className={gameMood === mood.id ? "selected" : ""}
+                      aria-pressed={gameMood === mood.id}
+                      onClick={() => setGameMood(mood.id)}
+                    >
+                      <i>{mood.icon}</i>
+                      <span>
+                        <strong>{mood.name}</strong>
+                        <small>{mood.description}</small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p>Sorular ve rastgele oyunlar seçtiğiniz havaya göre gelir.</p>
+              </fieldset>
               <fieldset className="round-selector">
                 <legend>Kaç tur oynayalım?</legend>
                 <div className="round-count-options" role="group" aria-label="Tur sayısı">
@@ -562,6 +630,8 @@ export default function Home() {
 
   const round = roomState.round;
   const waitingForPartner = roomState.players.length < 2;
+  const activeMood =
+    MOODS.find((mood) => mood.id === roomState.room.mood) ?? MOODS[0];
 
   return (
     <main className="game-shell">
@@ -572,6 +642,9 @@ export default function Home() {
         </a>
         <div className="room-chip">
           ODA <b>{roomState.room.code}</b>
+        </div>
+        <div className="mood-chip">
+          <span>{activeMood.icon}</span> {activeMood.name}
         </div>
         <button className="exit-button" onClick={leaveRoom} aria-label="Odadan çık">
           çıkış
@@ -745,6 +818,28 @@ export default function Home() {
               </article>
             ))}
           </div>
+          {round.type === "uyum" && (
+            <div
+              className={`compatibility-result ${round.matched ? "matched" : "different"}`}
+            >
+              <div>
+                <span>{round.matched ? "♥" : "✦"}</span>
+                <strong>
+                  {round.matched
+                    ? "Bu tur tam isabet!"
+                    : "Bu tur farklı düşündünüz."}
+                </strong>
+              </div>
+              <p>
+                Genel uyumunuz:{" "}
+                <b>%{roomState.compatibility.percentage}</b>
+                <small>
+                  {roomState.compatibility.matches}/
+                  {roomState.compatibility.played} eşleşme
+                </small>
+              </p>
+            </div>
+          )}
           <HeartProgress
             completed={roomState.room.completedRounds}
             goal={roomState.room.goal}
@@ -802,6 +897,18 @@ export default function Home() {
               </p>
             </div>
           </div>
+          <div className="play-summary">
+            <span>
+              <i>{activeMood.icon}</i>
+              <b>{activeMood.name} havası</b>
+            </span>
+            {roomState.compatibility.played > 0 && (
+              <span>
+                <i>≈</i>
+                <b>%{roomState.compatibility.percentage} genel uyum</b>
+              </span>
+            )}
+          </div>
           <ModePicker onSelect={startRound} disabled={busy} />
           <button
             className="surprise-button"
@@ -811,7 +918,7 @@ export default function Home() {
             <span>✦</span>
             <div>
               <b>Bizi şaşırt</b>
-              <small>Rastgele bir oyun seç</small>
+              <small>{activeMood.name} havasında rastgele bir oyun seç</small>
             </div>
             <i>↗</i>
           </button>

@@ -6,8 +6,9 @@ import {
 } from "../../../../../db/room-store";
 import {
   chooseCard,
-  GAME_MODES,
+  chooseRandomMode,
   isGameMode,
+  isGameMood,
   type GameMode,
 } from "../../../../../lib/game-bank";
 
@@ -52,9 +53,10 @@ export async function POST(
       }
     }
 
+    const mood = isGameMood(room.game_mood) ? room.game_mood : "karisik";
     const mode = isGameMode(payload.mode)
       ? payload.mode
-      : GAME_MODES[Math.floor(Math.random() * GAME_MODES.length)];
+      : chooseRandomMode(mood);
     const used = await db
       .prepare(
         "SELECT prompt FROM rounds WHERE room_id = ? ORDER BY id DESC LIMIT 24",
@@ -64,6 +66,7 @@ export async function POST(
     const card = chooseCard(
       mode,
       used.results.map((row) => row.prompt),
+      mood,
     );
     const lastRound = await db
       .prepare(

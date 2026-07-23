@@ -1,4 +1,5 @@
 import { ensureSchema, findRoom, getRawDb } from "../../../db/room-store";
+import { isGameMood } from "../../../lib/game-bank";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -17,11 +18,13 @@ export async function POST(request: Request) {
       name?: string;
       finalMessage?: string;
       finalGoal?: number;
+      mood?: string;
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
     const finalGoal = [4, 8, 12, 16].includes(Number(payload.finalGoal))
       ? Number(payload.finalGoal)
       : 8;
+    const mood = isGameMood(payload.mood) ? payload.mood : "karisik";
     const finalMessage =
       payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
@@ -41,10 +44,11 @@ export async function POST(request: Request) {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO rooms (id, code, host_player_id, final_message, final_goal)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO rooms
+            (id, code, host_player_id, final_message, final_goal, game_mood)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(roomId, code, playerId, finalMessage, finalGoal),
+        .bind(roomId, code, playerId, finalMessage, finalGoal, mood),
       db
         .prepare(
           `INSERT INTO players (id, room_id, name, slot)

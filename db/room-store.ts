@@ -8,6 +8,7 @@ type RoomRow = {
   host_player_id: string;
   final_message: string;
   final_goal: number;
+  game_mood: string;
   current_round_id: number | null;
 };
 
@@ -52,6 +53,7 @@ export async function ensureSchema() {
       host_player_id TEXT NOT NULL,
       final_message TEXT NOT NULL,
       final_goal INTEGER NOT NULL DEFAULT 8,
+      game_mood TEXT NOT NULL DEFAULT 'karisik',
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -105,6 +107,13 @@ export async function ensureSchema() {
       )
       .run();
   }
+  if (!roomColumns.results.some((column) => column.name === "game_mood")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN game_mood TEXT NOT NULL DEFAULT 'karisik'",
+      )
+      .run();
+  }
 }
 
 export function getRawDb() {
@@ -152,6 +161,24 @@ export async function getRoomState(code: string, viewerId?: string | null) {
 
   const completedRounds = Number(completed?.count ?? 0);
   const finalGoal = room.final_goal ?? DEFAULT_FINAL_GOAL;
+  const compatibilityRow = await db
+    .prepare(
+      `SELECT
+         COUNT(*) AS played,
+         COALESCE(SUM(
+           CASE WHEN
+             (SELECT COUNT(DISTINCT x.answer) FROM responses x WHERE x.round_id = r.id) = 1
+           THEN 1 ELSE 0 END
+         ), 0) AS matches
+       FROM rounds r
+       WHERE r.room_id = ?
+         AND r.type = 'uyum'
+         AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+    )
+    .bind(room.id)
+    .first<{ played: number; matches: number }>();
+  const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
+  const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
   let activeRound: RoundRow | null = null;
   let answerRows: ResponseRow[] = [];
 
@@ -189,6 +216,14 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       finalUnlocked: completedRounds >= finalGoal,
       finalMessage: completedRounds >= finalGoal ? room.final_message : null,
       goal: finalGoal,
+      mood: room.game_mood ?? "karisik",
+    },
+    compatibility: {
+      played: compatibilityPlayed,
+      matches: compatibilityMatches,
+      percentage: compatibilityPlayed
+        ? Math.round((compatibilityMatches / compatibilityPlayed) * 100)
+        : 0,
     },
     players: players.map((player) => ({
       id: player.id,

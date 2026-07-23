@@ -9,6 +9,7 @@ export const rooms = sqliteTable(
     hostPlayerId: text("host_player_id").notNull(),
     finalMessage: text("final_message").notNull(),
     finalGoal: integer("final_goal").notNull().default(8),
+    gameMood: text("game_mood").notNull().default("karisik"),
     currentRoundId: integer("current_round_id"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),

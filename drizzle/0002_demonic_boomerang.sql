@@ -1,0 +1,1 @@
+ALTER TABLE `rooms` ADD `game_mood` text DEFAULT 'karisik' NOT NULL;
