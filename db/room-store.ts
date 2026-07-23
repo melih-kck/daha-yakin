@@ -16,6 +16,7 @@ type RoomRow = {
   final_goal: number;
   game_mood: string;
   mode_pool: string;
+  play_style: string;
   current_round_id: number | null;
 };
 
@@ -33,7 +34,7 @@ type RoundRow = {
   type: string;
   title: string;
   prompt: string;
-  input_type: "choice" | "text" | "done";
+  input_type: "choice" | "players" | "text" | "done";
   options_json: string;
   target_player_id: string | null;
 };
@@ -42,6 +43,15 @@ type ResponseRow = {
   player_id: string;
   player_name: string;
   answer: string;
+};
+
+type ScoreResponseRow = {
+  round_id: number;
+  type: string;
+  target_player_id: string | null;
+  player_id: string;
+  answer: string;
+  elapsed_ms: number | null;
 };
 
 function database() {
@@ -62,6 +72,7 @@ export async function ensureSchema() {
       final_goal INTEGER NOT NULL DEFAULT 8,
       game_mood TEXT NOT NULL DEFAULT 'karisik',
       mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}',
+      play_style TEXT NOT NULL DEFAULT 'sakin',
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -92,6 +103,7 @@ export async function ensureSchema() {
       round_id INTEGER NOT NULL,
       player_id TEXT NOT NULL,
       answer TEXT NOT NULL,
+      elapsed_ms INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(round_id, player_id)
@@ -128,6 +140,22 @@ export async function ensureSchema() {
         `ALTER TABLE rooms
          ADD COLUMN mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}'`,
       )
+      .run();
+  }
+  if (!roomColumns.results.some((column) => column.name === "play_style")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN play_style TEXT NOT NULL DEFAULT 'sakin'",
+      )
+      .run();
+  }
+
+  const responseColumns = await db
+    .prepare("PRAGMA table_info(responses)")
+    .all<{ name: string }>();
+  if (!responseColumns.results.some((column) => column.name === "elapsed_ms")) {
+    await db
+      .prepare("ALTER TABLE responses ADD COLUMN elapsed_ms INTEGER")
       .run();
   }
 }
@@ -196,6 +224,27 @@ export async function getRoomState(code: string, viewerId?: string | null) {
     .first<{ played: number; matches: number }>();
   const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
   const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
+  const competitive = room.play_style === "rekabetci";
+  const scoreRows = competitive
+    ? await db
+        .prepare(
+          `SELECT
+             r.id AS round_id,
+             r.type,
+             r.target_player_id,
+             x.player_id,
+             x.answer,
+             x.elapsed_ms
+           FROM rounds r
+           JOIN responses x ON x.round_id = r.id
+           WHERE r.room_id = ?
+             AND (SELECT COUNT(*) FROM responses c WHERE c.round_id = r.id) >= 2
+           ORDER BY r.round_number ASC`,
+        )
+        .bind(room.id)
+        .all<ScoreResponseRow>()
+    : { results: [] as ScoreResponseRow[] };
+  const scoring = calculateScores(players, scoreRows.results);
   let activeRound: RoundRow | null = null;
   let answerRows: ResponseRow[] = [];
 
@@ -235,6 +284,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       goal: finalGoal,
       mood: room.game_mood ?? "karisik",
       modePool,
+      playStyle: competitive ? "rekabetci" : "sakin",
     },
     compatibility: {
       played: compatibilityPlayed,
@@ -243,6 +293,11 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         ? Math.round((compatibilityMatches / compatibilityPlayed) * 100)
         : 0,
     },
+    scoreboard: players.map((player) => ({
+      playerId: player.id,
+      playerName: player.name,
+      score: scoring.scores.get(player.id) ?? 0,
+    })),
     players: players.map((player) => ({
       id: player.id,
       name: player.name,
@@ -273,14 +328,77 @@ export async function getRoomState(code: string, viewerId?: string | null) {
           matched:
             revealed &&
             (activeRound.type === "uyum" ||
+              activeRound.type === "hangimiz" ||
               activeRound.type === "hizli" ||
               activeRound.type === "tahmin" ||
+              activeRound.type === "quiz" ||
               activeRound.type === "gelecek")
               ? answerRows[0]?.answer === answerRows[1]?.answer
               : null,
+          pointsAwarded: scoring.byRound.get(activeRound.id) ?? {},
         }
       : null,
   };
+}
+
+function calculateScores(players: PlayerRow[], rows: ScoreResponseRow[]) {
+  const scores = new Map(players.map((player) => [player.id, 0]));
+  const byRound = new Map<number, Record<string, number>>();
+  const grouped = new Map<number, ScoreResponseRow[]>();
+
+  for (const row of rows) {
+    grouped.set(row.round_id, [...(grouped.get(row.round_id) ?? []), row]);
+  }
+
+  function award(roundId: number, playerId: string, points: number) {
+    scores.set(playerId, (scores.get(playerId) ?? 0) + points);
+    const roundAwards = byRound.get(roundId) ?? {};
+    roundAwards[playerId] = (roundAwards[playerId] ?? 0) + points;
+    byRound.set(roundId, roundAwards);
+  }
+
+  for (const [roundId, answers] of grouped) {
+    if (answers.length < 2) continue;
+    const type = answers[0].type;
+
+    if (["uyum", "hangimiz", "hizli", "gelecek"].includes(type)) {
+      if (answers[0].answer === answers[1].answer) {
+        answers.forEach((answer) => award(roundId, answer.player_id, 1));
+      }
+      continue;
+    }
+
+    if (type === "tahmin" || type === "quiz") {
+      const targetId = answers[0].target_player_id;
+      const truth = answers.find((answer) => answer.player_id === targetId);
+      const guesser = answers.find((answer) => answer.player_id !== targetId);
+      if (truth && guesser && truth.answer === guesser.answer) {
+        award(roundId, guesser.player_id, 2);
+      }
+      continue;
+    }
+
+    if (type === "bes_saniye") {
+      const valid = answers.filter(
+        (answer) =>
+          answer.answer !== "Süre doldu" &&
+          answer.elapsed_ms !== null &&
+          answer.elapsed_ms <= 5000,
+      );
+      if (!valid.length) continue;
+      const fastest = Math.min(...valid.map((answer) => answer.elapsed_ms ?? 5000));
+      valid
+        .filter((answer) => answer.elapsed_ms === fastest)
+        .forEach((answer) => award(roundId, answer.player_id, 1));
+      continue;
+    }
+
+    if (type === "gorev") {
+      answers.forEach((answer) => award(roundId, answer.player_id, 1));
+    }
+  }
+
+  return { scores, byRound };
 }
 
 function parseModePool(value: string | null | undefined): GameMode[] {

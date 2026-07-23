@@ -24,6 +24,7 @@ export async function POST(request: Request) {
       finalGoal?: number;
       mood?: string;
       modePool?: unknown;
+      playStyle?: string;
     };
     const name = payload.name?.trim().slice(0, 24) ?? "";
     const finalGoal = [4, 8, 12, 16].includes(Number(payload.finalGoal))
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
       payload.modePool === undefined
         ? getDefaultModesForMood(mood)
         : requestedModes;
+    const playStyle =
+      payload.playStyle === "rekabetci" ? "rekabetci" : "sakin";
     const finalMessage =
       payload.finalMessage?.trim().slice(0, 4000) ??
       "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
@@ -61,8 +64,8 @@ export async function POST(request: Request) {
       db
         .prepare(
           `INSERT INTO rooms
-            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool, play_style)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           roomId,
@@ -72,6 +75,7 @@ export async function POST(request: Request) {
           finalGoal,
           mood,
           JSON.stringify(modePool),
+          playStyle,
         ),
       db
         .prepare(

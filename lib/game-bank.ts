@@ -1,5 +1,8 @@
 export type GameMode =
   | "uyum"
+  | "hangimiz"
+  | "bes_saniye"
+  | "quiz"
   | "tahmin"
   | "sohbet"
   | "ani"
@@ -19,7 +22,7 @@ export type GameCard = {
   type: GameMode;
   title: string;
   prompt: string;
-  inputType: "choice" | "text" | "done";
+  inputType: "choice" | "players" | "text" | "done";
   options?: string[];
 };
 
@@ -44,6 +47,20 @@ const task = (prompt: string): GameCard => ({
   inputType: "done",
 });
 
+const playerChoice = (prompt: string): GameCard => ({
+  type: "hangimiz",
+  title: "Hangimiz Daha Çok?",
+  prompt,
+  inputType: "players",
+});
+
+const quick = (prompt: string): GameCard => ({
+  type: "bes_saniye",
+  title: "5 Saniyede Cevapla",
+  prompt,
+  inputType: "text",
+});
+
 export const GAME_BANK: Record<GameMode, GameCard[]> = {
   uyum: [
     choice("uyum", "Aynı Frekans", "Şu an ışınlanabilsek nerede buluşurduk?", ["Sahilde", "Evde kanepede", "Yeni bir şehirde", "Sessiz bir kafede"]),
@@ -58,6 +75,48 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
     choice("uyum", "Aynı Frekans", "Hafta sonu planını kim yapsın?", ["Ben", "Sen", "Yazı tura", "Tamamen spontane"]),
     choice("uyum", "Aynı Frekans", "Telefon görüşmelerimizin en güzel kısmı?", ["İlk merhaba", "Günün dedikodusu", "Sessizce durmak", "Kapatamamak"]),
     choice("uyum", "Aynı Frekans", "Birlikte bir şey biriktirsek ne olurdu?", ["Fotoğraflar", "Biletler", "Mıknatıslar", "Mektuplar"]),
+  ],
+  hangimiz: [
+    playerChoice("Hangimiz daha romantik sürprizler hazırlar?"),
+    playerChoice("Hangimiz tartışmadan sonra ilk adımı daha çabuk atar?"),
+    playerChoice("Hangimiz görüntülü aramada daha sık uyuyakalır?"),
+    playerChoice("Hangimiz buluşma planını daha ayrıntılı yapar?"),
+    playerChoice("Hangimiz diğerini güldürmekte daha iyidir?"),
+    playerChoice("Hangimiz daha çok fotoğraf çeker?"),
+    playerChoice("Hangimiz mesajlara daha hızlı cevap verir?"),
+    playerChoice("Hangimiz özlediğini daha belli eder?"),
+    playerChoice("Hangimiz birlikte yaşanacak evi daha çok hayal eder?"),
+    playerChoice("Hangimiz sürpriz bir yolculuğa daha kolay ikna olur?"),
+    playerChoice("Hangimiz önemli tarihleri daha iyi hatırlar?"),
+    playerChoice("Hangimiz küçük şeylerden daha çabuk mutlu olur?"),
+  ],
+  bes_saniye: [
+    quick("Partnerini üç kelimeyle anlat."),
+    quick("Bir sonraki buluşmada ilk yapmak istediğin şeyi yaz."),
+    quick("İlişkinizi anlatan tek bir renk yaz."),
+    quick("Onu düşündüğünde aklına gelen ilk şarkıyı yaz."),
+    quick("Birlikte gitmek istediğin ilk şehri yaz."),
+    quick("Partnerinin en tatlı huyunu tek kelimeyle yaz."),
+    quick("Şu an ona vereceğin lakabı yaz."),
+    quick("Ortak bir film seçsen ilk aklına geleni yaz."),
+    quick("Şu an yanında olsa söyleyeceğin ilk cümleyi yaz."),
+    quick("Birlikte yemek istediğin ilk şeyi yaz."),
+    quick("İkinizi anlatan bir emoji yaz."),
+    quick("Bir sonraki sürprizin için ilk fikrini yaz."),
+  ],
+  quiz: [
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Zor bir günün sonunda hangisi bana daha iyi gelir?", ["Uzun bir konuşma", "Biraz yalnız kalmak", "Komik bir şey izlemek", "Sessizce yanında olmak"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Sürpriz bir tatilde ilk hangi yeri seçerim?", ["Sahil", "Dağ evi", "Büyük şehir", "Sakin kasaba"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Birlikte geçirilen kusursuz pazar benim için hangisi?", ["Geç kahvaltı", "Uzun yürüyüş", "Film maratonu", "Plansız gezi"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Benden gelen hangi şey beni daha çok mutlu eder?", ["Ses kaydı", "Uzun mesaj", "Sürpriz arama", "Fotoğraf"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Bir yeteneği anında kazanabilsem hangisini seçerim?", ["Yeni bir dil", "Enstrüman", "Dans", "Yemek yapmak"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "En çok hangi küçük ayrıntıya dikkat ederim?", ["Ses tonu", "Kelimeler", "Yüz ifadesi", "Zamanlama"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Bir akşam dışarı çıkmak yerine hangisini seçerim?", ["Oyun gecesi", "Birlikte yemek", "Film", "Uzun sohbet"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Beni en hızlı ne güldürür?", ["Kötü şaka", "Taklit", "Eski anı", "Komik video"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Hangi sevgi gösterisi bende daha çok iz bırakır?", ["Güzel söz", "Kaliteli zaman", "Küçük hediye", "Yardım etmek"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Birlikte yeni bir şey denesek ilk tercihim hangisi?", ["Dans kursu", "Yeni yemek", "Kamp", "Karaoke"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Tartışırken en çok neye ihtiyaç duyarım?", ["Dinlenmeye", "Açıklığa", "Biraz zamana", "Sarılmaya"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Buluşmaya giderken en çok hangisini düşünürüm?", ["Ne giyeceğim", "Ne konuşacağız", "Nereye gideceğiz", "Seni görünce ne hissedeceğim"]),
   ],
   tahmin: [
     choice("tahmin", "Beni Tahmin Et", "Şu an en çok hangisini isterdin?", ["Sarılmak", "Birlikte yemek", "Uzun bir sohbet", "Yan yana uyumak"]),
@@ -175,10 +234,10 @@ export const GAME_MOODS: GameMood[] = [
 
 const MOOD_MODES: Record<GameMood, GameMode[]> = {
   karisik: GAME_MODES,
-  eglenceli: ["uyum", "tahmin", "gorev", "hizli", "emoji"],
-  romantik: ["uyum", "sohbet", "ani", "gorev", "gelecek"],
-  derin: ["uyum", "tahmin", "sohbet", "ani", "gelecek"],
-  cesur: ["uyum", "tahmin", "sohbet", "gorev", "hizli"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
+  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
+  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
+  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli"],
 };
 
 const MOOD_BANK: Record<Exclude<GameMood, "karisik">, GameCard[]> = {

@@ -1,6 +1,13 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 type Player = {
   id: string;
@@ -20,7 +27,7 @@ type ActiveRound = {
   type: GameMode;
   title: string;
   prompt: string;
-  inputType: "choice" | "text" | "done";
+  inputType: "choice" | "players" | "text" | "done";
   options: string[];
   targetPlayerId: string | null;
   targetPlayerName: string | null;
@@ -28,6 +35,7 @@ type ActiveRound = {
   revealed: boolean;
   answers: Answer[];
   matched: boolean | null;
+  pointsAwarded: Record<string, number>;
 };
 
 type HistoryItem = {
@@ -59,12 +67,18 @@ type RoomState = {
     goal: number;
     mood: GameMood;
     modePool: GameMode[];
+    playStyle: PlayStyle;
   };
   compatibility: {
     played: number;
     matches: number;
     percentage: number;
   };
+  scoreboard: Array<{
+    playerId: string;
+    playerName: string;
+    score: number;
+  }>;
   players: Player[];
   round: ActiveRound | null;
 };
@@ -77,6 +91,9 @@ type Session = {
 
 type GameMode =
   | "uyum"
+  | "hangimiz"
+  | "bes_saniye"
+  | "quiz"
   | "tahmin"
   | "sohbet"
   | "ani"
@@ -86,6 +103,7 @@ type GameMode =
   | "emoji";
 
 type GameMood = "karisik" | "eglenceli" | "romantik" | "derin" | "cesur";
+type PlayStyle = "sakin" | "rekabetci";
 
 const MODES: Array<{
   id: GameMode;
@@ -100,6 +118,27 @@ const MODES: Array<{
     name: "Ne Kadar Uyumluyuz?",
     description: "Cevaplarınızı gizlice seçin, ortak frekansınızı görün.",
     tone: "coral",
+  },
+  {
+    id: "hangimiz",
+    icon: "⇄",
+    name: "Hangimiz Daha Çok?",
+    description: "İsimlerinizi gizlice seçin, ortak kararınızı görün.",
+    tone: "pink",
+  },
+  {
+    id: "bes_saniye",
+    icon: "⑤",
+    name: "5 Saniyede Cevapla",
+    description: "Sayaç bitmeden aklına gelen ilk cevabı gönder.",
+    tone: "amber",
+  },
+  {
+    id: "quiz",
+    icon: "◎",
+    name: "Partnerini Tanıyor musun?",
+    description: "Onun gerçek seçimini yakala ve iki puanı kap.",
+    tone: "sky",
   },
   {
     id: "tahmin",
@@ -198,10 +237,10 @@ const MOODS: Array<{
 ];
 const MOOD_MODE_DEFAULTS: Record<GameMood, GameMode[]> = {
   karisik: MODES.map((mode) => mode.id),
-  eglenceli: ["uyum", "tahmin", "gorev", "hizli", "emoji"],
-  romantik: ["uyum", "sohbet", "ani", "gorev", "gelecek"],
-  derin: ["uyum", "tahmin", "sohbet", "ani", "gelecek"],
-  cesur: ["uyum", "tahmin", "sohbet", "gorev", "hizli"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji"],
+  romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek"],
+  derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek"],
+  cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli"],
 };
 
 function safeReadSession(): Session | null {
@@ -244,6 +283,7 @@ export default function Home() {
   const [roomCode, setRoomCode] = useState("");
   const [roundGoal, setRoundGoal] = useState(8);
   const [gameMood, setGameMood] = useState<GameMood>("karisik");
+  const [playStyle, setPlayStyle] = useState<PlayStyle>("sakin");
   const [selectedModes, setSelectedModes] = useState<GameMode[]>(
     MODES.map((mode) => mode.id),
   );
@@ -259,6 +299,9 @@ export default function Home() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyState, setHistoryState] = useState<HistoryState | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [quickSeconds, setQuickSeconds] = useState(5);
+  const quickStartedAt = useRef(0);
+  const quickSubmittedRound = useRef<number | null>(null);
 
   useEffect(() => {
     const stored = safeReadSession();
@@ -309,6 +352,37 @@ export default function Home() {
     setAnswer("");
   }, [roomState?.round?.id]);
 
+  useEffect(() => {
+    const currentRound = roomState?.round;
+    if (
+      !currentRound ||
+      currentRound.type !== "bes_saniye" ||
+      currentRound.revealed ||
+      currentRound.hasResponded
+    ) {
+      return;
+    }
+
+    quickStartedAt.current = Date.now();
+    quickSubmittedRound.current = null;
+    setQuickSeconds(5);
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - quickStartedAt.current;
+      const remaining = Math.max(0, 5 - Math.floor(elapsed / 1000));
+      setQuickSeconds(remaining);
+      if (elapsed >= 5000) {
+        window.clearInterval(timer);
+        void submitAnswer("Süre doldu", 5000);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [
+    roomState?.round?.hasResponded,
+    roomState?.round?.id,
+    roomState?.round?.revealed,
+    roomState?.round?.type,
+  ]);
+
   function persistSession(next: Session) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     window.history.replaceState({}, "", `?oda=${next.code}`);
@@ -331,6 +405,7 @@ export default function Home() {
           finalGoal: roundGoal,
           mood: gameMood,
           modePool: selectedModes,
+          playStyle,
         }),
       });
       const data = (await response.json()) as Session & { error?: string };
@@ -408,10 +483,25 @@ export default function Home() {
     }
   }
 
-  async function submitAnswer(value?: string) {
+  async function submitAnswer(value?: string, elapsedMs?: number) {
     if (!session || !roomState?.round) return;
+    const activeRound = roomState.round;
     const responseValue = value ?? answer.trim();
     if (!responseValue) return setError("Cevabını boş bırakma.");
+    if (activeRound.type === "bes_saniye") {
+      if (quickSubmittedRound.current === activeRound.id) return;
+      quickSubmittedRound.current = activeRound.id;
+    }
+    const answerElapsed =
+      activeRound.type === "bes_saniye"
+        ? Math.min(
+            5000,
+            Math.max(
+              0,
+              elapsedMs ?? Date.now() - quickStartedAt.current,
+            ),
+          )
+        : undefined;
     setBusy(true);
     setError("");
     try {
@@ -420,8 +510,9 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           playerId: session.playerId,
-          roundId: roomState.round.id,
+          roundId: activeRound.id,
           answer: responseValue,
+          elapsedMs: answerElapsed,
         }),
       });
       const data = (await response.json()) as { error?: string };
@@ -429,6 +520,9 @@ export default function Home() {
       setAnswer("");
       await loadRoom();
     } catch (caught) {
+      if (activeRound.type === "bes_saniye") {
+        quickSubmittedRound.current = null;
+      }
       setError(
         caught instanceof Error ? caught.message : "Cevap gönderilemedi.",
       );
@@ -567,6 +661,35 @@ export default function Home() {
                   autoComplete="name"
                 />
               </label>
+              <fieldset className="play-style-selector">
+                <legend>Nasıl oynayalım?</legend>
+                <div role="group" aria-label="Oyun biçimi">
+                  <button
+                    type="button"
+                    className={playStyle === "sakin" ? "selected" : ""}
+                    aria-pressed={playStyle === "sakin"}
+                    onClick={() => setPlayStyle("sakin")}
+                  >
+                    <i>♥</i>
+                    <span>
+                      <strong>Birlikte</strong>
+                      <small>Puan yok; sohbet ve eğlence var.</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={playStyle === "rekabetci" ? "selected" : ""}
+                    aria-pressed={playStyle === "rekabetci"}
+                    onClick={() => setPlayStyle("rekabetci")}
+                  >
+                    <i>⚑</i>
+                    <span>
+                      <strong>Rekabetçi maç</strong>
+                      <small>Puan tablosu ve gecenin kazananı.</small>
+                    </span>
+                  </button>
+                </div>
+              </fieldset>
               <fieldset className="mood-selector">
                 <legend>Bu gecenin havası nasıl olsun?</legend>
                 <div className="mood-options" role="group" aria-label="Oyun havası">
@@ -624,9 +747,11 @@ export default function Home() {
                   })}
                 </div>
                 <p>
-                  <b>{selectedModes.length}/8 oyun seçili.</b> Sistem hepsini
-                  dengeli biçimde karıştırır ve aynı oyunu mümkün olduğunca art
-                  arda getirmez.
+                  <b>
+                    {selectedModes.length}/{MODES.length} oyun seçili.
+                  </b>{" "}
+                  Sistem hepsini dengeli biçimde karıştırır ve aynı oyunu mümkün
+                  olduğunca art arda getirmez.
                 </p>
               </fieldset>
               <fieldset className="round-selector">
@@ -716,7 +841,7 @@ export default function Home() {
 
         <section className="feature-strip" aria-label="Oyun özellikleri">
           <div>
-            <span>08+</span>
+            <span>11</span>
             <p>farklı oyun modu</p>
           </div>
           <div>
@@ -753,6 +878,7 @@ export default function Home() {
   const waitingForPartner = roomState.players.length < 2;
   const activeMood =
     MOODS.find((mood) => mood.id === roomState.room.mood) ?? MOODS[0];
+  const revealCopy = round?.revealed ? getRevealCopy(round) : null;
 
   return (
     <main className="game-shell">
@@ -811,6 +937,10 @@ export default function Home() {
           </div>
         </div>
       </section>
+      {roomState.room.playStyle === "rekabetci" &&
+        roomState.scoreboard.length === 2 && (
+          <Scoreboard scores={roomState.scoreboard} />
+        )}
 
       {historyOpen ? (
         <HistoryView
@@ -845,6 +975,8 @@ export default function Home() {
         <FinalReveal
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
+          scores={roomState.scoreboard}
+          competitive={roomState.room.playStyle === "rekabetci"}
           onContinue={continueAfterFinal}
           busy={busy}
         />
@@ -858,12 +990,21 @@ export default function Home() {
             <span className="round-icon">
               {MODES.find((mode) => mode.id === round.type)?.icon}
             </span>
-            {round.type === "tahmin" && (
+            {(round.type === "tahmin" || round.type === "quiz") && (
               <p className="role-note">
                 {round.targetPlayerId === session.playerId
-                  ? "Bu tur gerçeği sen belirliyorsun."
+                  ? "Bu tur doğru cevabı sen belirliyorsun."
                   : `${round.targetPlayerName} ne seçerdi? Tahmin et.`}
               </p>
+            )}
+            {round.type === "bes_saniye" && (
+              <div
+                className={`quick-countdown ${quickSeconds <= 2 ? "urgent" : ""}`}
+                aria-label={`${quickSeconds} saniye kaldı`}
+              >
+                <span>{quickSeconds}</span>
+                <p>saniye içinde ilk aklına geleni yaz</p>
+              </div>
             )}
             <h1>{round.prompt}</h1>
 
@@ -878,7 +1019,8 @@ export default function Home() {
                   <i />
                 </div>
               </div>
-            ) : round.inputType === "choice" ? (
+            ) : round.inputType === "choice" ||
+              round.inputType === "players" ? (
               <div className="choice-grid">
                 {round.options.map((option, index) => (
                   <button
@@ -907,18 +1049,27 @@ export default function Home() {
                 <textarea
                   value={answer}
                   onChange={(event) => setAnswer(event.target.value)}
-                  placeholder="İçinden geldiği gibi yaz…"
-                  rows={5}
-                  maxLength={500}
+                  placeholder={
+                    round.type === "bes_saniye"
+                      ? "Hemen yaz…"
+                      : "İçinden geldiği gibi yaz…"
+                  }
+                  rows={round.type === "bes_saniye" ? 3 : 5}
+                  maxLength={round.type === "bes_saniye" ? 100 : 500}
                 />
                 <div className="answer-footer">
-                  <small>{answer.length}/500</small>
+                  <small>
+                    {answer.length}/{round.type === "bes_saniye" ? 100 : 500}
+                  </small>
                   <button
                     className="primary-button"
                     disabled={busy || !answer.trim()}
                     onClick={() => void submitAnswer()}
                   >
-                    Cevabı kilitle <span>→</span>
+                    {round.type === "bes_saniye"
+                      ? "Hemen gönder"
+                      : "Cevabı kilitle"}{" "}
+                    <span>→</span>
                   </button>
                 </div>
               </div>
@@ -929,20 +1080,8 @@ export default function Home() {
       ) : round?.revealed ? (
         <section className="reveal-stage">
           <div className="reveal-burst" aria-hidden="true">✦</div>
-          <span className="section-kicker">
-            {round.matched === true
-              ? "AYNI FREKANSTASINIZ"
-              : round.type === "gorev"
-                ? "BİRLİKTE TAMAMLANDI"
-                : "CEVAPLAR AÇILDI"}
-          </span>
-          <h1>
-            {round.matched === true
-              ? "Kalpler aynı şeyi söyledi."
-              : round.type === "tahmin"
-                ? "Tahminle gerçek buluştu."
-                : "İki ayrı cevap, tek hikâye."}
-          </h1>
+          <span className="section-kicker">{revealCopy?.kicker}</span>
+          <h1>{revealCopy?.title}</h1>
           <p className="revealed-prompt">“{round.prompt}”</p>
           <div className="answer-pair">
             {round.answers.map((item, index) => (
@@ -956,6 +1095,12 @@ export default function Home() {
               </article>
             ))}
           </div>
+          {roomState.room.playStyle === "rekabetci" && (
+            <RoundPoints
+              scores={roomState.scoreboard}
+              pointsAwarded={round.pointsAwarded}
+            />
+          )}
           {round.type === "uyum" && (
             <div
               className={`compatibility-result ${round.matched ? "matched" : "different"}`}
@@ -1019,6 +1164,8 @@ export default function Home() {
         <FinalReveal
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
+          scores={roomState.scoreboard}
+          competitive={roomState.room.playStyle === "rekabetci"}
           onContinue={continueAfterFinal}
           busy={busy}
         />
@@ -1106,6 +1253,113 @@ export default function Home() {
         </div>
       )}
     </main>
+  );
+}
+
+function getRevealCopy(round: ActiveRound) {
+  if (round.type === "quiz" || round.type === "tahmin") {
+    return round.matched
+      ? {
+          kicker: "TAHMİN TAM İSABET",
+          title: "Partnerini doğru bildin.",
+        }
+      : {
+          kicker: "GERÇEK CEVAP AÇILDI",
+          title: "Bu kez tahmin başka yöne gitti.",
+        };
+  }
+  if (round.type === "bes_saniye") {
+    return {
+      kicker: "SÜRE DOLDU",
+      title: "Aklınıza ilk gelenler burada.",
+    };
+  }
+  if (round.type === "hangimiz") {
+    return round.matched
+      ? {
+          kicker: "AYNI KİŞİYİ SEÇTİNİZ",
+          title: "Bu konuda kararınız ortak.",
+        }
+      : {
+          kicker: "OY VERİLDİ",
+          title: "İkinizin adayı farklı çıktı.",
+        };
+  }
+  if (round.type === "gorev") {
+    return {
+      kicker: "BİRLİKTE TAMAMLANDI",
+      title: "Aynı anda, iki ayrı yerde.",
+    };
+  }
+  if (round.matched) {
+    return {
+      kicker: "AYNI FREKANSTASINIZ",
+      title: "Kalpler aynı şeyi söyledi.",
+    };
+  }
+  return {
+    kicker: "CEVAPLAR AÇILDI",
+    title: "İki ayrı cevap, tek hikâye.",
+  };
+}
+
+function Scoreboard({
+  scores,
+}: {
+  scores: RoomState["scoreboard"];
+}) {
+  return (
+    <section className="scoreboard" aria-label="Puan tablosu">
+      <span className="scoreboard-label">REKABETÇİ MAÇ</span>
+      {scores.slice(0, 1).map((player) => (
+        <div className="score-player" key={player.playerId}>
+          <span>{player.playerName.charAt(0).toUpperCase()}</span>
+          <b>{player.playerName}</b>
+          <strong>{player.score}</strong>
+        </div>
+      ))}
+      <i className="score-divider">:</i>
+      {scores.slice(1, 2).map((player) => (
+        <div className="score-player" key={player.playerId}>
+          <span>{player.playerName.charAt(0).toUpperCase()}</span>
+          <b>{player.playerName}</b>
+          <strong>{player.score}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function RoundPoints({
+  scores,
+  pointsAwarded,
+}: {
+  scores: RoomState["scoreboard"];
+  pointsAwarded: Record<string, number>;
+}) {
+  const winners = scores.filter(
+    (player) => (pointsAwarded[player.playerId] ?? 0) > 0,
+  );
+
+  return (
+    <div className={`round-points ${winners.length ? "awarded" : ""}`}>
+      <span>{winners.length ? "⚑" : "·"}</span>
+      <div>
+        <strong>
+          {winners.length
+            ? winners
+                .map(
+                  (player) =>
+                    `${player.playerName} +${pointsAwarded[player.playerId]}`,
+                )
+                .join(" · ")
+            : "Bu tur puan çıkmadı."}
+        </strong>
+        <small>
+          {scores.map((player) => `${player.playerName} ${player.score}`).join(" · ")}
+        </small>
+      </div>
+    </div>
   );
 }
 
@@ -1273,16 +1527,23 @@ function ModePicker({
 function FinalReveal({
   message,
   names,
+  scores,
+  competitive,
   onContinue,
   busy,
   compact = false,
 }: {
   message: string;
   names: string[];
+  scores: RoomState["scoreboard"];
+  competitive: boolean;
   onContinue: () => void;
   busy: boolean;
   compact?: boolean;
 }) {
+  const highestScore = Math.max(...scores.map((player) => player.score), 0);
+  const winners = scores.filter((player) => player.score === highestScore);
+
   return (
     <section className={`final-reveal ${compact ? "compact-final" : ""}`}>
       <div className="final-stars" aria-hidden="true">
@@ -1290,6 +1551,19 @@ function FinalReveal({
       </div>
       <span className="section-kicker">GİZLİ MESAJ AÇILDI</span>
       <h1>{names[0]} <i>♥</i> {names[1]}</h1>
+      {competitive && scores.length === 2 && (
+        <div className="final-winner">
+          <span>
+            {winners.length === 1 ? "GECENİN KAZANANI" : "BU GECE BERABERE"}
+          </span>
+          <strong>
+            {winners.length === 1
+              ? `${winners[0].playerName} ⚑`
+              : `${scores[0].playerName} & ${scores[1].playerName}`}
+          </strong>
+          <p>{scores.map((player) => `${player.playerName} ${player.score}`).join(" · ")}</p>
+        </div>
+      )}
       <blockquote>{message}</blockquote>
       <div className="final-line" />
       <p>Mesafe ölçülür. Sevgi ölçülmez.</p>

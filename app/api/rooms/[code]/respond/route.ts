@@ -16,8 +16,14 @@ export async function POST(
       playerId?: string;
       roundId?: number;
       answer?: string;
+      elapsedMs?: number;
     };
     const answer = payload.answer?.trim().slice(0, 500) ?? "";
+    const elapsedMs =
+      typeof payload.elapsedMs === "number" &&
+      Number.isFinite(payload.elapsedMs)
+        ? Math.max(0, Math.min(60_000, Math.round(payload.elapsedMs)))
+        : null;
     if (!payload.playerId || !payload.roundId || !answer) {
       return Response.json(
         { error: "Cevap bilgileri eksik." },
@@ -42,12 +48,15 @@ export async function POST(
 
     await getRawDb()
       .prepare(
-        `INSERT INTO responses (round_id, player_id, answer)
-         VALUES (?, ?, ?)
+        `INSERT INTO responses (round_id, player_id, answer, elapsed_ms)
+         VALUES (?, ?, ?, ?)
          ON CONFLICT(round_id, player_id)
-         DO UPDATE SET answer = excluded.answer, updated_at = CURRENT_TIMESTAMP`,
+         DO UPDATE SET
+           answer = excluded.answer,
+           elapsed_ms = excluded.elapsed_ms,
+           updated_at = CURRENT_TIMESTAMP`,
       )
-      .bind(payload.roundId, payload.playerId, answer)
+      .bind(payload.roundId, payload.playerId, answer, elapsedMs)
       .run();
 
     return Response.json({ ok: true });

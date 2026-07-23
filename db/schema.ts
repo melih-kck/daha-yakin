@@ -15,6 +15,7 @@ export const rooms = sqliteTable(
       .default(
         '["uyum","tahmin","sohbet","ani","gorev","hizli","gelecek","emoji"]',
       ),
+    playStyle: text("play_style").notNull().default("sakin"),
     currentRoundId: integer("current_round_id"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -57,6 +58,7 @@ export const responses = sqliteTable(
     roundId: integer("round_id").notNull(),
     playerId: text("player_id").notNull(),
     answer: text("answer").notNull(),
+    elapsedMs: integer("elapsed_ms"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },

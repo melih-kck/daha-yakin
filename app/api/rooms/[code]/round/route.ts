@@ -80,6 +80,10 @@ export async function POST(
       used.results.slice(-24).map((row) => row.prompt),
       mood,
     );
+    const options =
+      card.inputType === "players"
+        ? players.map((player) => player.name)
+        : card.options ?? [];
     const lastRound = await db
       .prepare(
         "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
@@ -88,7 +92,9 @@ export async function POST(
       .first<{ number: number }>();
     const roundNumber = Number(lastRound?.number ?? 0) + 1;
     const targetPlayer =
-      mode === "tahmin" ? players[(roundNumber + 1) % 2] : null;
+      mode === "tahmin" || mode === "quiz"
+        ? players[(roundNumber + 1) % 2]
+        : null;
 
     const insert = await db
       .prepare(
@@ -104,7 +110,7 @@ export async function POST(
         card.title,
         card.prompt,
         card.inputType,
-        JSON.stringify(card.options ?? []),
+        JSON.stringify(options),
         targetPlayer?.id ?? null,
       )
       .first<{ id: number }>();
