@@ -1,0 +1,172 @@
+export type GameMode =
+  | "uyum"
+  | "tahmin"
+  | "sohbet"
+  | "ani"
+  | "gorev"
+  | "hizli"
+  | "gelecek"
+  | "emoji";
+
+export type GameCard = {
+  type: GameMode;
+  title: string;
+  prompt: string;
+  inputType: "choice" | "text" | "done";
+  options?: string[];
+};
+
+const choice = (
+  type: GameMode,
+  title: string,
+  prompt: string,
+  options: string[],
+): GameCard => ({ type, title, prompt, inputType: "choice", options });
+
+const text = (type: GameMode, title: string, prompt: string): GameCard => ({
+  type,
+  title,
+  prompt,
+  inputType: "text",
+});
+
+const task = (prompt: string): GameCard => ({
+  type: "gorev",
+  title: "Uzakta Ama Birlikte",
+  prompt,
+  inputType: "done",
+});
+
+export const GAME_BANK: Record<GameMode, GameCard[]> = {
+  uyum: [
+    choice("uyum", "Aynı Frekans", "Şu an ışınlanabilsek nerede buluşurduk?", ["Sahilde", "Evde kanepede", "Yeni bir şehirde", "Sessiz bir kafede"]),
+    choice("uyum", "Aynı Frekans", "Birlikte geçireceğimiz kusursuz akşam hangisi?", ["Film ve battaniye", "Uzun bir yürüyüş", "Şık bir yemek", "Plansız bir macera"]),
+    choice("uyum", "Aynı Frekans", "İlişkimizi bir mevsime benzetsen hangisi?", ["İlkbahar", "Yaz", "Sonbahar", "Kış"]),
+    choice("uyum", "Aynı Frekans", "Bizi en iyi anlatan ritim hangisi?", ["Sakin ve huzurlu", "Enerjik ve çılgın", "Romantik ve yavaş", "Her gün başka"]),
+    choice("uyum", "Aynı Frekans", "Birlikte öğrenmek için neyi seçerdik?", ["Yeni bir dil", "Dans", "Yemek yapmak", "Bir enstrüman"]),
+    choice("uyum", "Aynı Frekans", "Ortak evimizin vazgeçilmez köşesi ne olurdu?", ["Büyük bir mutfak", "Film köşesi", "Balkon", "Kitaplık"]),
+    choice("uyum", "Aynı Frekans", "Bugün tek bir şey paylaşabilsek hangisi?", ["Bir kahve", "Bir manzara", "Bir şarkı", "Bir sarılma"]),
+    choice("uyum", "Aynı Frekans", "Bizi bir filme çevirseler türü ne olurdu?", ["Romantik komedi", "Yol filmi", "Macera", "Tatlı bir dram"]),
+    choice("uyum", "Aynı Frekans", "Birlikte kaybolmayı hangi yerde göze alırdık?", ["Dar şehir sokakları", "Doğa yolu", "Sahil kasabası", "Büyük bir müze"]),
+    choice("uyum", "Aynı Frekans", "Hafta sonu planını kim yapsın?", ["Ben", "Sen", "Yazı tura", "Tamamen spontane"]),
+    choice("uyum", "Aynı Frekans", "Telefon görüşmelerimizin en güzel kısmı?", ["İlk merhaba", "Günün dedikodusu", "Sessizce durmak", "Kapatamamak"]),
+    choice("uyum", "Aynı Frekans", "Birlikte bir şey biriktirsek ne olurdu?", ["Fotoğraflar", "Biletler", "Mıknatıslar", "Mektuplar"]),
+  ],
+  tahmin: [
+    choice("tahmin", "Beni Tahmin Et", "Şu an en çok hangisini isterdin?", ["Sarılmak", "Birlikte yemek", "Uzun bir sohbet", "Yan yana uyumak"]),
+    choice("tahmin", "Beni Tahmin Et", "Sürpriz bir buluşmada ilk tepkin ne olurdu?", ["Donup kalırım", "Ağlarım", "Çığlık atarım", "Sana koşarım"]),
+    choice("tahmin", "Beni Tahmin Et", "Moralim bozukken bana en iyi ne gelir?", ["Dinlenmek", "Güldürülmek", "Yalnız kalmak", "Çözüm bulmak"]),
+    choice("tahmin", "Beni Tahmin Et", "İlk ortak tatil için hangisini seçerdim?", ["Deniz", "Dağ evi", "Avrupa şehri", "Karavan rotası"]),
+    choice("tahmin", "Beni Tahmin Et", "Sevgimi en çok nasıl gösteririm?", ["Sözlerle", "İlgiyle", "Hediyelerle", "Yardım ederek"]),
+    choice("tahmin", "Beni Tahmin Et", "Bir gün boyunca telefonlar kapalı olsa ne yapardım?", ["Uyurdum", "Dışarı çıkardım", "Kitap okurdum", "Seni düşünürdüm"]),
+    choice("tahmin", "Beni Tahmin Et", "Birlikte fotoğraf çekerken hangisini tercih ederim?", ["Doğal an", "Komik poz", "Klasik selfie", "Manzara içinde"]),
+    choice("tahmin", "Beni Tahmin Et", "Tartışma sonrası ilk adımım genelde ne olur?", ["Mesaj atmak", "Aramak", "Biraz beklemek", "Şaka yapmak"]),
+    choice("tahmin", "Beni Tahmin Et", "Senden gelen hangi bildirim beni daha çok heyecanlandırır?", ["Günaydın mesajı", "Fotoğraf", "Ses kaydı", "Sürpriz arama"]),
+    choice("tahmin", "Beni Tahmin Et", "Birlikte kutlamak istediğim şey hangisi?", ["Küçük başarılar", "Yıl dönümleri", "Sıradan günler", "Hepsi"]),
+    choice("tahmin", "Beni Tahmin Et", "Benim için romantizm en çok nedir?", ["Planlı sürpriz", "Küçük detay", "Uzun mektup", "Kaliteli zaman"]),
+    choice("tahmin", "Beni Tahmin Et", "Zor bir günün sonunda hangisini seçerim?", ["Görüntülü arama", "Müzik", "Erken uyku", "Tatlı bir şey"]),
+  ],
+  sohbet: [
+    text("sohbet", "Gece Sohbeti", "Son zamanlarda söylemek isteyip de doğru anı bulamadığın güzel bir şeyi anlat."),
+    text("sohbet", "Gece Sohbeti", "İlişkimiz sana kendin hakkında hangi yeni şeyi öğretti?"),
+    text("sohbet", "Gece Sohbeti", "Çocukluğundaki halin bugünkü bizi görse ne düşünürdü?"),
+    text("sohbet", "Gece Sohbeti", "Benden duyduğun ve hâlâ aklında kalan bir cümle hangisi?"),
+    text("sohbet", "Gece Sohbeti", "Kendini en çok hangi anlarda bana yakın hissediyorsun?"),
+    text("sohbet", "Gece Sohbeti", "Şu an hayatında seni en çok heyecanlandıran şey ne?"),
+    text("sohbet", "Gece Sohbeti", "Birbirimize daha çok ayırmamızı istediğin şey nedir?"),
+    text("sohbet", "Gece Sohbeti", "Sence ilişkimizin en güçlü tarafı hangisi?"),
+    text("sohbet", "Gece Sohbeti", "Bana sormaya hep çekindiğin ama merak ettiğin tatlı bir soru sor."),
+    text("sohbet", "Gece Sohbeti", "Kendini güvende ve sevilmiş hissetmen için ne yapabilirim?"),
+    text("sohbet", "Gece Sohbeti", "Bir günümüzü tekrar yaşayabilsek hangisini seçerdin, neden?"),
+    text("sohbet", "Gece Sohbeti", "Şu an ikimize bir dilek hakkı verilse ne dilerdin?"),
+    text("sohbet", "Gece Sohbeti", "Benim sende hayran olduğumuzu düşündüğün özelliğin ne?"),
+    text("sohbet", "Gece Sohbeti", "Birlikte yaşlanmak deyince zihninde beliren ilk sahne ne?"),
+  ],
+  ani: [
+    text("ani", "Bizim Arşiv", "İlk konuşmalarımızdan unutamadığın küçük bir ayrıntıyı anlat."),
+    text("ani", "Bizim Arşiv", "Bana karşı hislerinin değiştiğini ilk ne zaman fark ettin?"),
+    text("ani", "Bizim Arşiv", "Birlikte en çok güldüğümüz anı kendi tarafından anlat."),
+    text("ani", "Bizim Arşiv", "Beni ilk gördüğündeki düşüncen ile şimdiki düşüncen arasındaki fark ne?"),
+    text("ani", "Bizim Arşiv", "Galerinde bizi anlatan tek bir fotoğraf seçsen hangisi olurdu?"),
+    text("ani", "Bizim Arşiv", "En özlediğin ortak rutinimiz hangisi?"),
+    text("ani", "Bizim Arşiv", "Sana söylediğim en komik şey neydi?"),
+    text("ani", "Bizim Arşiv", "İlk buluşmamızın yönetmeni sen olsaydın sahneye ne eklerdin?"),
+    text("ani", "Bizim Arşiv", "Birlikte aştığımız ve bizi güçlendiren bir anı anlat."),
+    text("ani", "Bizim Arşiv", "İlişkimizin bir bölümüne isim versen hangi an ve hangi isim olurdu?"),
+    text("ani", "Bizim Arşiv", "Benden gelen hangi mesajı tekrar okumak istersin?"),
+    text("ani", "Bizim Arşiv", "Sesimi ilk kez duyduğun anı hatırlıyor musun? Ne hissetmiştin?"),
+  ],
+  gorev: [
+    task("Bir dakika boyunca konuşmadan görüntülü aramada birbirinize bakın. İlk gülen kaybeder."),
+    task("Telefonunuzdan birbirinizi hatırlatan bir fotoğraf bulun ve aynı anda gönderin."),
+    task("30 saniyelik bir ses kaydıyla partnerinize bugün onu neden sevdiğinizi anlatın."),
+    task("Bulunduğunuz yerde partnerinizin en sevdiği renkte bir eşya bulun ve gösterin."),
+    task("Aynı şarkıyı açın, bir dakika boyunca birlikte dinleyin ve en sevdiğiniz satırı söyleyin."),
+    task("Bir kâğıda birbirinizin küçük bir portresini çizin; 90 saniye sonra kameraya gösterin."),
+    task("Mutfağa gidip aynı anda sıcak veya soğuk bir içecek hazırlayın; sonra küçük bir çevrim içi randevu yapın."),
+    task("Birbirinize sadece emojilerden oluşan kısa bir iyi geceler mesajı gönderin."),
+    task("Partnerinizin üç güzel özelliğini 20 saniyede sayın. Sıra sizdeyken duraksamak yok."),
+    task("Bir sonraki buluşmada yapılacak tek bir şeyi birlikte seçip takviminize not edin."),
+    task("Telefon duvar kâğıdınızı veya son çektiğiniz fotoğrafı birbirinize gösterip hikâyesini anlatın."),
+    task("Aynı anda pencereye gidin, dışarıdaki gökyüzünü gösterin ve bir dilek tutun."),
+    task("Partnerinizin söylediği bir kelimeyle 30 saniyelik uydurma bir aşk hikâyesi anlatın."),
+    task("Birbirinize sanal bir sarılma verin: telefonu kalbinize koyup 10 saniye sessiz kalın."),
+  ],
+  hizli: [
+    choice("hizli", "Hızlı Tur", "Hiç düşünmeden: tatlı mı tuzlu mu?", ["Tatlı", "Tuzlu"]),
+    choice("hizli", "Hızlı Tur", "Gün doğumu mu gün batımı mı?", ["Gün doğumu", "Gün batımı"]),
+    choice("hizli", "Hızlı Tur", "Mesaj mı ses kaydı mı?", ["Mesaj", "Ses kaydı"]),
+    choice("hizli", "Hızlı Tur", "Planlı randevu mu spontane buluşma mı?", ["Planlı", "Spontane"]),
+    choice("hizli", "Hızlı Tur", "Sarılmak mı el ele tutuşmak mı?", ["Sarılmak", "El ele"]),
+    choice("hizli", "Hızlı Tur", "Evde film mi dışarıda macera mı?", ["Evde film", "Dışarıda macera"]),
+    choice("hizli", "Hızlı Tur", "Kahve mi çay mı?", ["Kahve", "Çay"]),
+    choice("hizli", "Hızlı Tur", "Deniz mi orman mı?", ["Deniz", "Orman"]),
+    choice("hizli", "Hızlı Tur", "Sabaha kadar konuşmak mı erkenden buluşmak mı?", ["Sabaha kadar", "Erken buluşma"]),
+    choice("hizli", "Hızlı Tur", "Fotoğraf çekmek mi anı sadece yaşamak mı?", ["Fotoğraf", "Anı yaşamak"]),
+    choice("hizli", "Hızlı Tur", "Komedi mi korku filmi mi?", ["Komedi", "Korku"]),
+    choice("hizli", "Hızlı Tur", "Uzun tatil mi sık kısa kaçamaklar mı?", ["Uzun tatil", "Kısa kaçamaklar"]),
+    choice("hizli", "Hızlı Tur", "Hediye almak mı mektup almak mı?", ["Hediye", "Mektup"]),
+    choice("hizli", "Hızlı Tur", "Sürpriz yapmak mı sürpriz yaşamak mı?", ["Yapmak", "Yaşamak"]),
+    choice("hizli", "Hızlı Tur", "Aynı diziyi izlemek mi aynı kitabı okumak mı?", ["Dizi", "Kitap"]),
+  ],
+  gelecek: [
+    choice("gelecek", "Bir Gün Biz", "İlk uzun seyahatimiz nasıl olsun?", ["Tren rotası", "Araba yolculuğu", "Uçakla uzaklar", "Karavan"]),
+    choice("gelecek", "Bir Gün Biz", "Birlikte yaşayacağımız ev nerede olsun?", ["Şehir merkezinde", "Denize yakın", "Doğanın içinde", "Neresi olursa"]),
+    choice("gelecek", "Bir Gün Biz", "Gelecekteki pazar sabahımız nasıl başlasın?", ["Geç kahvaltı", "Erken yürüyüş", "Yatakta kahve", "Plansızca"]),
+    choice("gelecek", "Bir Gün Biz", "Ortak bir gelenek başlatsak hangisi?", ["Aylık küçük gezi", "Yıllık mektup", "Pazar kahvaltısı", "Fotoğraf albümü"]),
+    choice("gelecek", "Bir Gün Biz", "Birlikte kutlayacağımız ilk büyük hedef ne olsun?", ["Aynı şehir", "Ortak tatil", "Yeni ev", "Bir proje"]),
+    choice("gelecek", "Bir Gün Biz", "Hayalimizdeki randevu hangi saatte başlar?", ["Gün doğumunda", "Öğleden sonra", "Gün batımında", "Gece yarısı"]),
+    choice("gelecek", "Bir Gün Biz", "Bir yıl sonra bizi hangi sahnede görmek istersin?", ["Yan yana kahvaltıda", "Yeni bir şehirde", "Ortak evimizde", "Bir başarıyı kutlarken"]),
+    choice("gelecek", "Bir Gün Biz", "Ortak çalma listemizin adı ne hissettirsin?", ["Huzur", "Yolculuk", "Neşe", "Özlem"]),
+    choice("gelecek", "Bir Gün Biz", "Birlikte gönüllü bir şey yapsak hangisi?", ["Hayvanlar", "Çocuklar", "Doğa", "Yaşlılar"]),
+    choice("gelecek", "Bir Gün Biz", "İlk ortak bitkimize ne tür bir isim verirdik?", ["Komik", "Romantik", "Film karakteri", "İkimizin karışımı"]),
+  ],
+  emoji: [
+    text("emoji", "Emoji Şifresi", "İlk buluşmamızı yalnızca 5 emojiyle anlat. Partnerin çözsün."),
+    text("emoji", "Emoji Şifresi", "Şu anki ruh halini üç emoji ve tek kelimeyle anlat."),
+    text("emoji", "Emoji Şifresi", "Hayalindeki bir sonraki buluşmayı sadece emojilerle tasarla."),
+    text("emoji", "Emoji Şifresi", "Partnerinin en sevdiğin özelliğini doğrudan söylemeden üç ipucuyla anlat."),
+    text("emoji", "Emoji Şifresi", "Ortak bir anımızı üç nesne adıyla şifrele."),
+    text("emoji", "Emoji Şifresi", "İlişkimizi bir hava durumu, bir renk ve bir şarkı türüyle anlat."),
+    text("emoji", "Emoji Şifresi", "Partnerine bir film adı uydur; konusu ikiniz olun ama isimlerinizi kullanma."),
+    text("emoji", "Emoji Şifresi", "Beni tek bir yemek, şehir ve hayvanla eşleştir. Nedenini sonra anlat."),
+    text("emoji", "Emoji Şifresi", "Bugün bana söylemek istediğin cümleyi kelimeler yerine emojilerle yaz."),
+    text("emoji", "Emoji Şifresi", "Birlikte yaşamak istediğin bir günü 6 emojilik zaman çizelgesiyle anlat."),
+    text("emoji", "Emoji Şifresi", "Aramızdaki mesafeyi komik bir benzetmeyle tarif et."),
+    text("emoji", "Emoji Şifresi", "Partnerinin tahmin etmesi için ortak şarkınızı üç ipucuyla anlat."),
+  ],
+};
+
+export const GAME_MODES = Object.keys(GAME_BANK) as GameMode[];
+
+export function isGameMode(value: unknown): value is GameMode {
+  return typeof value === "string" && GAME_MODES.includes(value as GameMode);
+}
+
+export function chooseCard(mode: GameMode, usedPrompts: string[]) {
+  const available = GAME_BANK[mode].filter(
+    (card) => !usedPrompts.includes(card.prompt),
+  );
+  const pool = available.length ? available : GAME_BANK[mode];
+  return pool[Math.floor(Math.random() * pool.length)];
+}

@@ -1,0 +1,62 @@
+import { sql } from "drizzle-orm";
+import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+export const rooms = sqliteTable(
+  "rooms",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull(),
+    hostPlayerId: text("host_player_id").notNull(),
+    finalMessage: text("final_message").notNull(),
+    currentRoundId: integer("current_round_id"),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [uniqueIndex("rooms_code_unique").on(table.code)],
+);
+
+export const players = sqliteTable(
+  "players",
+  {
+    id: text("id").primaryKey(),
+    roomId: text("room_id").notNull(),
+    name: text("name").notNull(),
+    slot: integer("slot").notNull(),
+    joinedAt: text("joined_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    lastSeenAt: text("last_seen_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex("players_room_slot_unique").on(table.roomId, table.slot),
+  ],
+);
+
+export const rounds = sqliteTable("rounds", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  roomId: text("room_id").notNull(),
+  roundNumber: integer("round_number").notNull(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  inputType: text("input_type").notNull(),
+  optionsJson: text("options_json").notNull().default("[]"),
+  targetPlayerId: text("target_player_id"),
+  createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const responses = sqliteTable(
+  "responses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    roundId: integer("round_id").notNull(),
+    playerId: text("player_id").notNull(),
+    answer: text("answer").notNull(),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex("responses_round_player_unique").on(
+      table.roundId,
+      table.playerId,
+    ),
+  ],
+);

@@ -1,0 +1,857 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+
+type Player = {
+  id: string;
+  name: string;
+  slot: number;
+};
+
+type Answer = {
+  playerId: string;
+  playerName: string;
+  answer: string;
+};
+
+type ActiveRound = {
+  id: number;
+  number: number;
+  type: GameMode;
+  title: string;
+  prompt: string;
+  inputType: "choice" | "text" | "done";
+  options: string[];
+  targetPlayerId: string | null;
+  targetPlayerName: string | null;
+  hasResponded: boolean;
+  revealed: boolean;
+  answers: Answer[];
+  matched: boolean | null;
+};
+
+type RoomState = {
+  room: {
+    code: string;
+    hostPlayerId: string;
+    completedRounds: number;
+    finalUnlocked: boolean;
+    finalMessage: string | null;
+    goal: number;
+  };
+  players: Player[];
+  round: ActiveRound | null;
+};
+
+type Session = {
+  code: string;
+  playerId: string;
+  playerName: string;
+};
+
+type GameMode =
+  | "uyum"
+  | "tahmin"
+  | "sohbet"
+  | "ani"
+  | "gorev"
+  | "hizli"
+  | "gelecek"
+  | "emoji";
+
+const MODES: Array<{
+  id: GameMode;
+  icon: string;
+  name: string;
+  description: string;
+  tone: string;
+}> = [
+  {
+    id: "uyum",
+    icon: "≈",
+    name: "Aynı Frekans",
+    description: "Aynı anda seç, ne kadar eşleştiğinizi gör.",
+    tone: "coral",
+  },
+  {
+    id: "tahmin",
+    icon: "?",
+    name: "Beni Tahmin Et",
+    description: "Onun gerçek seçimini uzaktan yakala.",
+    tone: "violet",
+  },
+  {
+    id: "sohbet",
+    icon: "“",
+    name: "Gece Sohbeti",
+    description: "Birbirinize anlatacak yeni şeyler bulun.",
+    tone: "blue",
+  },
+  {
+    id: "ani",
+    icon: "◌",
+    name: "Bizim Arşiv",
+    description: "Ortak anıları yeniden canlandırın.",
+    tone: "amber",
+  },
+  {
+    id: "gorev",
+    icon: "✓",
+    name: "Uzakta Ama Birlikte",
+    description: "Şimdi, aynı anda yapacağınız mini görevler.",
+    tone: "mint",
+  },
+  {
+    id: "hizli",
+    icon: "↯",
+    name: "Hızlı Tur",
+    description: "Düşünmeden seç, cevaplar çarpışsın.",
+    tone: "pink",
+  },
+  {
+    id: "gelecek",
+    icon: "↗",
+    name: "Bir Gün Biz",
+    description: "Gelecekteki buluşmaları birlikte kurun.",
+    tone: "sky",
+  },
+  {
+    id: "emoji",
+    icon: "☺",
+    name: "Emoji Şifresi",
+    description: "Emojiler ve küçük ipuçlarıyla anlatın.",
+    tone: "lime",
+  },
+];
+
+const STORAGE_KEY = "aramizda-session-v1";
+
+function safeReadSession(): Session | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Session) : null;
+  } catch {
+    return null;
+  }
+}
+
+function HeartProgress({
+  completed,
+  goal,
+}: {
+  completed: number;
+  goal: number;
+}) {
+  return (
+    <div className="heart-progress" aria-label={`${completed}/${goal} tur tamamlandı`}>
+      {Array.from({ length: goal }, (_, index) => (
+        <span
+          className={index < completed ? "heart filled" : "heart"}
+          key={index}
+          aria-hidden="true"
+        >
+          ♥
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export default function Home() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [roomState, setRoomState] = useState<RoomState | null>(null);
+  const [view, setView] = useState<"welcome" | "create" | "join">("welcome");
+  const [name, setName] = useState("");
+  const [roomCode, setRoomCode] = useState("");
+  const [finalMessage, setFinalMessage] = useState(
+    "Mesafe bazen aramıza yollar koyuyor ama hiçbir zaman kalplerimizin arasına giremiyor. İyi ki varsın, iyi ki biziz. ♥",
+  );
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const stored = safeReadSession();
+    const queryCode = new URLSearchParams(window.location.search).get("oda");
+    if (stored) {
+      setSession(stored);
+      setName(stored.playerName);
+      setRoomCode(stored.code);
+    } else if (queryCode) {
+      setRoomCode(queryCode.toUpperCase());
+      setView("join");
+    }
+  }, []);
+
+  const loadRoom = useCallback(
+    async (quiet = false) => {
+      if (!session) return;
+      try {
+        const response = await fetch(
+          `/api/rooms/${session.code}?playerId=${encodeURIComponent(session.playerId)}`,
+          { cache: "no-store" },
+        );
+        const data = (await response.json()) as RoomState & { error?: string };
+        if (!response.ok) throw new Error(data.error || "Oda bulunamadı.");
+        setRoomState(data);
+        setError("");
+      } catch (caught) {
+        if (!quiet) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Odaya bağlanırken bir sorun oldu.",
+          );
+        }
+      }
+    },
+    [session],
+  );
+
+  useEffect(() => {
+    if (!session) return;
+    void loadRoom();
+    const timer = window.setInterval(() => void loadRoom(true), 1800);
+    return () => window.clearInterval(timer);
+  }, [loadRoom, session]);
+
+  useEffect(() => {
+    setAnswer("");
+  }, [roomState?.round?.id]);
+
+  function persistSession(next: Session) {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.history.replaceState({}, "", `?oda=${next.code}`);
+    setSession(next);
+  }
+
+  async function createRoom(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim()) return setError("Önce adını yazmalısın.");
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          finalMessage: finalMessage.trim(),
+        }),
+      });
+      const data = (await response.json()) as Session & { error?: string };
+      if (!response.ok) throw new Error(data.error || "Oda oluşturulamadı.");
+      persistSession(data);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Oda oluşturulamadı.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinRoom(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || roomCode.trim().length < 5) {
+      return setError("Adını ve oda kodunu kontrol et.");
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const code = roomCode.trim().toUpperCase();
+      const response = await fetch(`/api/rooms/${code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      const data = (await response.json()) as Session & { error?: string };
+      if (!response.ok) throw new Error(data.error || "Odaya girilemedi.");
+      persistSession(data);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Odaya girilemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startRound(mode?: GameMode) {
+    if (!session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/round`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerId: session.playerId, mode }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Yeni tur açılamadı.");
+      await loadRoom();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Yeni tur açılamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitAnswer(value?: string) {
+    if (!session || !roomState?.round) return;
+    const responseValue = value ?? answer.trim();
+    if (!responseValue) return setError("Cevabını boş bırakma.");
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          roundId: roomState.round.id,
+          answer: responseValue,
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Cevap gönderilemedi.");
+      setAnswer("");
+      await loadRoom();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Cevap gönderilemedi.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function shareRoom() {
+    if (!roomState) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?oda=${roomState.room.code}`;
+    const text = `Aramızda'daki odamıza gel: ${roomState.room.code}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Aramızda", text, url: shareUrl });
+      } else {
+        await navigator.clipboard.writeText(`${text}\n${shareUrl}`);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1800);
+      }
+    } catch {
+      setNotice("Paylaşım kapatıldı; oda kodunu elle gönderebilirsin.");
+    }
+  }
+
+  function leaveRoom() {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.history.replaceState({}, "", window.location.pathname);
+    setSession(null);
+    setRoomState(null);
+    setView("welcome");
+    setError("");
+    setNotice("");
+  }
+
+  const me = useMemo(
+    () => roomState?.players.find((player) => player.id === session?.playerId),
+    [roomState, session],
+  );
+  const partner = useMemo(
+    () => roomState?.players.find((player) => player.id !== session?.playerId),
+    [roomState, session],
+  );
+
+  if (!session) {
+    return (
+      <main className="landing">
+        <div className="ambient ambient-one" />
+        <div className="ambient ambient-two" />
+        <nav className="brand-row">
+          <a className="brand" href="#" aria-label="Aramızda ana sayfa">
+            aramızda<span>.</span>
+          </a>
+          <span className="distance-pill">
+            <i /> iki kalp, tek oda
+          </span>
+        </nav>
+
+        <section className="hero">
+          <div className="eyebrow">
+            <span>UZAK MESAFE ÇİFT OYUNU</span>
+            <b>01 — ∞</b>
+          </div>
+          <h1>
+            Arada mesafe var.
+            <br />
+            <em>Aramızda değil.</em>
+          </h1>
+          <p className="hero-copy">
+            İki ayrı telefondan aynı odaya bağlanın. Tahmin edin, anlatın,
+            gülün ve her turda birbirinize biraz daha yaklaşın.
+          </p>
+
+          {view === "welcome" && (
+            <div className="entry-actions">
+              <button className="primary-button" onClick={() => setView("create")}>
+                Bir oda aç <span>↗</span>
+              </button>
+              <button className="text-button" onClick={() => setView("join")}>
+                Kodum var, katıl <span>→</span>
+              </button>
+            </div>
+          )}
+
+          {view === "create" && (
+            <form className="entry-card" onSubmit={createRoom}>
+              <button
+                type="button"
+                className="back-button"
+                onClick={() => setView("welcome")}
+              >
+                ← geri
+              </button>
+              <span className="step-label">ODA SAHİBİ</span>
+              <h2>İlk kalp sensin.</h2>
+              <label>
+                Senin adın
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Adını yaz"
+                  maxLength={24}
+                  autoComplete="name"
+                />
+              </label>
+              <label>
+                Finalde açılacak gizli mesaj
+                <textarea
+                  value={finalMessage}
+                  onChange={(event) => setFinalMessage(event.target.value)}
+                  maxLength={600}
+                  rows={4}
+                />
+                <small>8 ortak turun sonunda ikiniz de göreceksiniz.</small>
+              </label>
+              <button className="primary-button full" disabled={busy}>
+                {busy ? "Oda hazırlanıyor…" : "Özel odayı oluştur"}
+              </button>
+            </form>
+          )}
+
+          {view === "join" && (
+            <form className="entry-card" onSubmit={joinRoom}>
+              <button
+                type="button"
+                className="back-button"
+                onClick={() => setView("welcome")}
+              >
+                ← geri
+              </button>
+              <span className="step-label">DAVETLİ KALP</span>
+              <h2>O seni bekliyor.</h2>
+              <label>
+                Senin adın
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Adını yaz"
+                  maxLength={24}
+                  autoComplete="name"
+                />
+              </label>
+              <label>
+                Oda kodu
+                <input
+                  className="code-input"
+                  value={roomCode}
+                  onChange={(event) =>
+                    setRoomCode(
+                      event.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "")
+                        .slice(0, 6),
+                    )
+                  }
+                  placeholder="AŞK123"
+                  maxLength={6}
+                  autoCapitalize="characters"
+                />
+              </label>
+              <button className="primary-button full" disabled={busy}>
+                {busy ? "Bağlanıyor…" : "Odaya gir"}
+              </button>
+            </form>
+          )}
+
+          {error && <p className="form-error">{error}</p>}
+        </section>
+
+        <section className="feature-strip" aria-label="Oyun özellikleri">
+          <div>
+            <span>08+</span>
+            <p>farklı oyun modu</p>
+          </div>
+          <div>
+            <span>2</span>
+            <p>ayrı telefon</p>
+          </div>
+          <div>
+            <span>∞</span>
+            <p>birlikte tur</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (!roomState) {
+    return (
+      <main className="loading-screen">
+        <div className="pulse-heart">♥</div>
+        <p>İki kalp birbirine bağlanıyor…</p>
+        {error && (
+          <>
+            <span>{error}</span>
+            <button className="text-button" onClick={leaveRoom}>
+              Ana ekrana dön
+            </button>
+          </>
+        )}
+      </main>
+    );
+  }
+
+  const round = roomState.round;
+  const waitingForPartner = roomState.players.length < 2;
+
+  return (
+    <main className="game-shell">
+      <div className="noise" />
+      <header className="game-header">
+        <a className="brand" href="#" onClick={(event) => event.preventDefault()}>
+          aramızda<span>.</span>
+        </a>
+        <div className="room-chip">
+          ODA <b>{roomState.room.code}</b>
+        </div>
+        <button className="exit-button" onClick={leaveRoom} aria-label="Odadan çık">
+          çıkış
+        </button>
+      </header>
+
+      <section className="connection-bar">
+        <div className="player-status">
+          <span className="avatar">{me?.name.charAt(0).toUpperCase()}</span>
+          <div>
+            <b>{me?.name}</b>
+            <small>
+              <i /> bağlı
+            </small>
+          </div>
+        </div>
+        <div className="signal-line">
+          <span>·</span>
+          <span>·</span>
+          <b>♥</b>
+          <span>·</span>
+          <span>·</span>
+        </div>
+        <div className={`player-status right ${partner ? "" : "waiting"}`}>
+          <span className="avatar">
+            {partner ? partner.name.charAt(0).toUpperCase() : "?"}
+          </span>
+          <div>
+            <b>{partner?.name || "Bekleniyor"}</b>
+            <small>
+              <i /> {partner ? "bağlı" : "henüz gelmedi"}
+            </small>
+          </div>
+        </div>
+      </section>
+
+      {waitingForPartner ? (
+        <section className="waiting-room">
+          <span className="section-kicker">ÖZEL ODAN HAZIR</span>
+          <h1>Şimdi onu<br />yanına çağır.</h1>
+          <p>
+            Bu kodu veya davet bağlantısını gönder. O bağlandığında burada
+            birlikte görüneceksiniz.
+          </p>
+          <button className="room-code-button" onClick={shareRoom}>
+            <small>ODA KODU</small>
+            <strong>{roomState.room.code}</strong>
+            <span>{copied ? "kopyalandı ✓" : "paylaş ↗"}</span>
+          </button>
+          {notice && <p className="soft-notice">{notice}</p>}
+          <div className="waiting-orbit" aria-hidden="true">
+            <div className="orbit orbit-one" />
+            <div className="orbit orbit-two" />
+            <span>♥</span>
+          </div>
+        </section>
+      ) : round && !round.revealed ? (
+        <section className="round-stage">
+          <div className="round-topline">
+            <span>TUR {String(round.number).padStart(2, "0")}</span>
+            <b>{round.title}</b>
+          </div>
+          <div className="round-card">
+            <span className="round-icon">
+              {MODES.find((mode) => mode.id === round.type)?.icon}
+            </span>
+            {round.type === "tahmin" && (
+              <p className="role-note">
+                {round.targetPlayerId === session.playerId
+                  ? "Bu tur gerçeği sen belirliyorsun."
+                  : `${round.targetPlayerName} ne seçerdi? Tahmin et.`}
+              </p>
+            )}
+            <h1>{round.prompt}</h1>
+
+            {round.hasResponded ? (
+              <div className="answer-locked">
+                <span>✓</span>
+                <h3>Cevabın kilitlendi.</h3>
+                <p>{partner?.name} cevap verince ikisi birlikte açılacak.</p>
+                <div className="typing-dots">
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              </div>
+            ) : round.inputType === "choice" ? (
+              <div className="choice-grid">
+                {round.options.map((option, index) => (
+                  <button
+                    key={option}
+                    disabled={busy}
+                    onClick={() => void submitAnswer(option)}
+                  >
+                    <small>{String.fromCharCode(65 + index)}</small>
+                    <span>{option}</span>
+                  </button>
+                ))}
+              </div>
+            ) : round.inputType === "done" ? (
+              <div className="task-action">
+                <p>Görevi tamamlayın; sonra ikiniz de aşağıdaki düğmeye dokunun.</p>
+                <button
+                  className="primary-button full"
+                  disabled={busy}
+                  onClick={() => void submitAnswer("Tamamladım ✦")}
+                >
+                  Tamamladım <span>✓</span>
+                </button>
+              </div>
+            ) : (
+              <div className="text-answer">
+                <textarea
+                  value={answer}
+                  onChange={(event) => setAnswer(event.target.value)}
+                  placeholder="İçinden geldiği gibi yaz…"
+                  rows={5}
+                  maxLength={500}
+                />
+                <div className="answer-footer">
+                  <small>{answer.length}/500</small>
+                  <button
+                    className="primary-button"
+                    disabled={busy || !answer.trim()}
+                    onClick={() => void submitAnswer()}
+                  >
+                    Cevabı kilitle <span>→</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="privacy-note">Cevaplar, ikiniz de tamamlayana kadar gizli kalır.</p>
+        </section>
+      ) : round?.revealed ? (
+        <section className="reveal-stage">
+          <div className="reveal-burst" aria-hidden="true">✦</div>
+          <span className="section-kicker">
+            {round.matched === true
+              ? "AYNI FREKANSTASINIZ"
+              : round.type === "gorev"
+                ? "BİRLİKTE TAMAMLANDI"
+                : "CEVAPLAR AÇILDI"}
+          </span>
+          <h1>
+            {round.matched === true
+              ? "Kalpler aynı şeyi söyledi."
+              : round.type === "tahmin"
+                ? "Tahminle gerçek buluştu."
+                : "İki ayrı cevap, tek hikâye."}
+          </h1>
+          <p className="revealed-prompt">“{round.prompt}”</p>
+          <div className="answer-pair">
+            {round.answers.map((item, index) => (
+              <article key={item.playerId}>
+                <div className="answer-owner">
+                  <span>{item.playerName.charAt(0).toUpperCase()}</span>
+                  <b>{item.playerName}</b>
+                  <small>{index === 0 ? "01" : "02"}</small>
+                </div>
+                <p>{item.answer}</p>
+              </article>
+            ))}
+          </div>
+          <HeartProgress
+            completed={roomState.room.completedRounds}
+            goal={roomState.room.goal}
+          />
+          <p className="progress-copy">
+            Final sürprizine{" "}
+            <b>
+              {Math.max(
+                roomState.room.goal - roomState.room.completedRounds,
+                0,
+              )}{" "}
+              tur
+            </b>{" "}
+            kaldı.
+          </p>
+          <button
+            className="primary-button"
+            disabled={busy}
+            onClick={() => void startRound()}
+          >
+            Rastgele devam et <span>↗</span>
+          </button>
+          <button
+            className="text-button"
+            onClick={() => setNotice(notice ? "" : "modes")}
+          >
+            Oyun türünü biz seçelim <span>{notice === "modes" ? "↑" : "↓"}</span>
+          </button>
+          {notice === "modes" && (
+            <ModePicker onSelect={startRound} disabled={busy} compact />
+          )}
+        </section>
+      ) : roomState.room.finalUnlocked && !round ? (
+        <FinalReveal
+          message={roomState.room.finalMessage || ""}
+          names={roomState.players.map((player) => player.name)}
+          onContinue={() => void startRound()}
+          busy={busy}
+        />
+      ) : (
+        <section className="mode-stage">
+          <div className="mode-intro">
+            <div>
+              <span className="section-kicker">BU GECE NE YAPALIM?</span>
+              <h1>Birbirinize<br />yaklaşmanın 8 yolu.</h1>
+            </div>
+            <div className="progress-panel">
+              <HeartProgress
+                completed={roomState.room.completedRounds}
+                goal={roomState.room.goal}
+              />
+              <p>
+                <b>{roomState.room.completedRounds}/{roomState.room.goal}</b> final
+                yolculuğu
+              </p>
+            </div>
+          </div>
+          <ModePicker onSelect={startRound} disabled={busy} />
+          <button
+            className="surprise-button"
+            disabled={busy}
+            onClick={() => void startRound()}
+          >
+            <span>✦</span>
+            <div>
+              <b>Bizi şaşırt</b>
+              <small>Rastgele bir oyun seç</small>
+            </div>
+            <i>↗</i>
+          </button>
+        </section>
+      )}
+
+      {roomState.room.finalUnlocked && round?.revealed && (
+        <FinalReveal
+          message={roomState.room.finalMessage || ""}
+          names={roomState.players.map((player) => player.name)}
+          onContinue={() => void startRound()}
+          busy={busy}
+          compact
+        />
+      )}
+
+      {error && (
+        <div className="error-toast" role="alert">
+          <span>!</span>
+          {error}
+          <button onClick={() => setError("")}>×</button>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function ModePicker({
+  onSelect,
+  disabled,
+  compact = false,
+}: {
+  onSelect: (mode: GameMode) => void;
+  disabled: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`mode-grid ${compact ? "compact" : ""}`}>
+      {MODES.map((mode, index) => (
+        <button
+          className={`mode-card ${mode.tone}`}
+          key={mode.id}
+          disabled={disabled}
+          onClick={() => onSelect(mode.id)}
+        >
+          <span className="mode-number">{String(index + 1).padStart(2, "0")}</span>
+          <i>{mode.icon}</i>
+          <div>
+            <h2>{mode.name}</h2>
+            {!compact && <p>{mode.description}</p>}
+          </div>
+          <b>↗</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FinalReveal({
+  message,
+  names,
+  onContinue,
+  busy,
+  compact = false,
+}: {
+  message: string;
+  names: string[];
+  onContinue: () => void;
+  busy: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <section className={`final-reveal ${compact ? "compact-final" : ""}`}>
+      <div className="final-stars" aria-hidden="true">
+        <span>✦</span><span>·</span><span>✧</span><span>·</span><span>✦</span>
+      </div>
+      <span className="section-kicker">GİZLİ MESAJ AÇILDI</span>
+      <h1>{names[0]} <i>♥</i> {names[1]}</h1>
+      <blockquote>{message}</blockquote>
+      <div className="final-line" />
+      <p>Mesafe ölçülür. Sevgi ölçülmez.</p>
+      {!compact && (
+        <button className="primary-button" disabled={busy} onClick={onContinue}>
+          Oynamaya devam et <span>∞</span>
+        </button>
+      )}
+    </section>
+  );
+}

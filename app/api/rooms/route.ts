@@ -1,0 +1,67 @@
+import { ensureSchema, findRoom, getRawDb } from "../../../db/room-store";
+
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function randomCode() {
+  const values = new Uint32Array(6);
+  crypto.getRandomValues(values);
+  return Array.from(values, (value) => ALPHABET[value % ALPHABET.length]).join(
+    "",
+  );
+}
+
+export async function POST(request: Request) {
+  try {
+    await ensureSchema();
+    const payload = (await request.json()) as {
+      name?: string;
+      finalMessage?: string;
+    };
+    const name = payload.name?.trim().slice(0, 24) ?? "";
+    const finalMessage =
+      payload.finalMessage?.trim().slice(0, 600) ??
+      "Mesafe ölçülür. Sevgi ölçülmez. İyi ki biziz. ♥";
+
+    if (!name) {
+      return Response.json({ error: "Adını yazmalısın." }, { status: 400 });
+    }
+
+    let code = randomCode();
+    for (let attempt = 0; attempt < 4 && (await findRoom(code)); attempt += 1) {
+      code = randomCode();
+    }
+
+    const db = getRawDb();
+    const roomId = crypto.randomUUID();
+    const playerId = crypto.randomUUID();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO rooms (id, code, host_player_id, final_message)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .bind(roomId, code, playerId, finalMessage),
+      db
+        .prepare(
+          `INSERT INTO players (id, room_id, name, slot)
+           VALUES (?, ?, ?, 1)`,
+        )
+        .bind(playerId, roomId, name),
+    ]);
+
+    return Response.json(
+      { code, playerId, playerName: name },
+      { status: 201 },
+    );
+  } catch (error) {
+    return Response.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Oda oluşturulurken bir sorun oldu.",
+      },
+      { status: 500 },
+    );
+  }
+}
