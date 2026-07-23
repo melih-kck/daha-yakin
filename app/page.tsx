@@ -172,6 +172,7 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [finalDismissed, setFinalDismissed] = useState(false);
 
   useEffect(() => {
     const stored = safeReadSession();
@@ -225,6 +226,7 @@ export default function Home() {
   function persistSession(next: Session) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     window.history.replaceState({}, "", `?oda=${next.code}`);
+    setFinalDismissed(false);
     setSession(next);
   }
 
@@ -350,8 +352,14 @@ export default function Home() {
     setSession(null);
     setRoomState(null);
     setView("welcome");
+    setFinalDismissed(false);
     setError("");
     setNotice("");
+  }
+
+  function continueAfterFinal() {
+    setFinalDismissed(true);
+    void startRound();
   }
 
   const me = useMemo(
@@ -595,12 +603,12 @@ export default function Home() {
           </div>
         </section>
       ) : roomState.room.finalUnlocked &&
-        roomState.room.completedRounds === roomState.room.goal &&
+        !finalDismissed &&
         round?.revealed ? (
         <FinalReveal
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
-          onContinue={() => void startRound()}
+          onContinue={continueAfterFinal}
           busy={busy}
         />
       ) : round && !round.revealed ? (
@@ -747,7 +755,7 @@ export default function Home() {
         <FinalReveal
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
-          onContinue={() => void startRound()}
+          onContinue={continueAfterFinal}
           busy={busy}
         />
       ) : (
