@@ -1,0 +1,1 @@
+ALTER TABLE `rooms` ADD `game_start_round` integer DEFAULT 1 NOT NULL;

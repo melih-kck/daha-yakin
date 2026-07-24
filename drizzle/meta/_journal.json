@@ -43,6 +43,13 @@
       "when": 1784833452555,
       "tag": "0005_complex_jack_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1784895883295,
+      "tag": "0006_chilly_stature",
+      "breakpoints": true
     }
   ]
 }

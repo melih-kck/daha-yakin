@@ -111,3 +111,36 @@ test("ships the four synchronized long-distance games", async () => {
   assert.match(respondRoute, /invalid drawing/);
   assert.match(respondRoute, /invalid ranking/);
 });
+
+test("ends each game at the goal and gives mode control to the host", async () => {
+  const [page, store, roundRoute, newGameRoute, migration] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../db/room-store.ts", import.meta.url), "utf8"),
+    readFile(
+      new URL("../app/api/rooms/[code]/round/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../app/api/rooms/[code]/new-game/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../drizzle/0006_chilly_stature.sql", import.meta.url),
+      "utf8",
+    ),
+  ]);
+
+  assert.match(page, /Yeni oyun başlat/);
+  assert.match(page, /Odadan çık/);
+  assert.match(page, /Oda sahibi sıradaki oyunu seçiyor/);
+  assert.match(page, /session\.playerId !== roomState\.room\.hostPlayerId/);
+  assert.doesNotMatch(page, /continueAfterFinal|finalDismissed/);
+  assert.match(roundRoute, /payload\.playerId !== room\.host_player_id/);
+  assert.match(roundRoute, /Bu oyun tamamlandı/);
+  assert.match(newGameRoute, /Yeni oyunu yalnızca oda sahibi başlatabilir/);
+  assert.match(newGameRoute, /SET current_round_id = NULL/);
+  assert.match(newGameRoute, /game_start_round = \?/);
+  assert.match(store, /r\.round_number >= \?/);
+  assert.match(store, /activeRound\.round_number - gameStartRound \+ 1/);
+  assert.match(migration, /ADD `game_start_round`/);
+});

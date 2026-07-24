@@ -41,8 +41,34 @@ export async function POST(
         { status: 400 },
       );
     }
+    if (payload.playerId !== room.host_player_id) {
+      return Response.json(
+        { error: "Oyun türünü ve yeni turu yalnızca oda sahibi seçebilir." },
+        { status: 403 },
+      );
+    }
 
     const db = getRawDb();
+    const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
+    const completed = await db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM rounds r
+         WHERE r.room_id = ?
+           AND r.round_number >= ?
+           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+      )
+      .bind(room.id, gameStartRound)
+      .first<{ count: number }>();
+    if (Number(completed?.count ?? 0) >= Number(room.final_goal ?? 8)) {
+      return Response.json(
+        {
+          error:
+            "Bu oyun tamamlandı. Yeni oyun başlatmak için final ekranındaki seçeneği kullan.",
+        },
+        { status: 409 },
+      );
+    }
+
     if (room.current_round_id) {
       const responseCount = await db
         .prepare("SELECT COUNT(*) AS count FROM responses WHERE round_id = ?")
@@ -66,9 +92,11 @@ export async function POST(
     }
     const used = await db
       .prepare(
-        "SELECT prompt, type FROM rounds WHERE room_id = ? ORDER BY id ASC",
+        `SELECT prompt, type FROM rounds
+         WHERE room_id = ? AND round_number >= ?
+         ORDER BY id ASC`,
       )
-      .bind(room.id)
+      .bind(room.id, gameStartRound)
       .all<{ prompt: string; type: string }>();
     const playedModes = used.results
       .map((row) => row.type)

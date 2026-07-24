@@ -397,7 +397,6 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [finalDismissed, setFinalDismissed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [packOpen, setPackOpen] = useState(false);
   const [historyState, setHistoryState] = useState<HistoryState | null>(null);
@@ -509,7 +508,6 @@ export default function Home() {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     window.localStorage.setItem(RECENT_SESSION_KEY, JSON.stringify(next));
     window.history.replaceState({}, "", `?oda=${next.code}`);
-    setFinalDismissed(false);
     setRecentSession(next);
     setSession(next);
   }
@@ -665,7 +663,11 @@ export default function Home() {
   }
 
   async function startRound(mode?: GameMode) {
-    if (!session) return;
+    if (!session || !roomState) return;
+    if (session.playerId !== roomState.room.hostPlayerId) {
+      setError("Oyun türünü ve yeni turu yalnızca oda sahibi seçebilir.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -679,6 +681,34 @@ export default function Home() {
       await loadRoom();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Yeni tur açılamadı.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startNewGame() {
+    if (!session || session.playerId !== roomState?.room.hostPlayerId) {
+      setError("Yeni oyunu yalnızca oda sahibi başlatabilir.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/new-game`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerId: session.playerId }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Yeni oyun başlatılamadı.");
+      }
+      await loadRoom();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Yeni oyun başlatılamadı.",
+      );
     } finally {
       setBusy(false);
     }
@@ -821,17 +851,11 @@ export default function Home() {
     setSession(null);
     setRoomState(null);
     setView("welcome");
-    setFinalDismissed(false);
     setHistoryOpen(false);
     setPackOpen(false);
     setHistoryState(null);
     setError("");
     setNotice("");
-  }
-
-  function continueAfterFinal() {
-    setFinalDismissed(true);
-    void startRound();
   }
 
   const me = useMemo(
@@ -1293,6 +1317,7 @@ export default function Home() {
 
   const round = roomState.round;
   const waitingForPartner = roomState.players.length < 2;
+  const isHost = roomState.room.hostPlayerId === session.playerId;
   const activeMood =
     MOODS.find((mood) => mood.id === roomState.room.mood) ?? MOODS[0];
   const revealCopy = round?.revealed ? getRevealCopy(round) : null;
@@ -1436,15 +1461,15 @@ export default function Home() {
             <span>♥</span>
           </div>
         </section>
-      ) : roomState.room.finalUnlocked &&
-        !finalDismissed &&
-        round?.revealed ? (
+      ) : roomState.room.finalUnlocked && round?.revealed ? (
         <FinalReveal
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
           scores={roomState.scoreboard}
           competitive={roomState.room.playStyle === "rekabetci"}
-          onContinue={continueAfterFinal}
+          isHost={isHost}
+          onNewGame={startNewGame}
+          onExit={leaveRoom}
           busy={busy}
         />
       ) : round && !round.revealed ? (
@@ -1805,26 +1830,32 @@ export default function Home() {
             </b>{" "}
             kaldı.
           </p>
-          <button
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void startRound()}
-          >
-            Rastgele devam et <span>↗</span>
-          </button>
-          <button
-            className="text-button"
-            onClick={() => setNotice(notice ? "" : "modes")}
-          >
-            Oyun türünü biz seçelim <span>{notice === "modes" ? "↑" : "↓"}</span>
-          </button>
-          {notice === "modes" && (
-            <ModePicker
-              onSelect={startRound}
-              disabled={busy}
-              allowedModes={roomState.room.modePool}
-              compact
-            />
+          {isHost ? (
+            <>
+              <button
+                className="primary-button"
+                disabled={busy}
+                onClick={() => void startRound()}
+              >
+                Rastgele devam et <span>↗</span>
+              </button>
+              <button
+                className="text-button"
+                onClick={() => setNotice(notice ? "" : "modes")}
+              >
+                Oyun türünü seç <span>{notice === "modes" ? "↑" : "↓"}</span>
+              </button>
+              {notice === "modes" && (
+                <ModePicker
+                  onSelect={startRound}
+                  disabled={busy}
+                  allowedModes={roomState.room.modePool}
+                  compact
+                />
+              )}
+            </>
+          ) : (
+            <HostTurnWait partnerName={partner?.name} />
           )}
         </section>
       ) : roomState.room.finalUnlocked && !round ? (
@@ -1833,7 +1864,9 @@ export default function Home() {
           names={roomState.players.map((player) => player.name)}
           scores={roomState.scoreboard}
           competitive={roomState.room.playStyle === "rekabetci"}
-          onContinue={continueAfterFinal}
+          isHost={isHost}
+          onNewGame={startNewGame}
+          onExit={leaveRoom}
           busy={busy}
         />
       ) : (
@@ -1873,26 +1906,35 @@ export default function Home() {
               </span>
             )}
           </div>
-          <ModePicker
-            onSelect={startRound}
-            disabled={busy}
-            allowedModes={roomState.room.modePool}
-          />
-          <button
-            className="surprise-button"
-            disabled={busy}
-            onClick={() => void startRound()}
-          >
-            <span>✦</span>
-            <div>
-              <b>Bizi şaşırt</b>
-              <small>
-                Seçtiğiniz {roomState.room.modePool.length} oyundan dengeli
-                sıradaki turu aç
-              </small>
-            </div>
-            <i>↗</i>
-          </button>
+          {isHost ? (
+            <>
+              <div className="host-choice-note">
+                Oda sahibi olarak sıradaki oyunu sen seçiyorsun.
+              </div>
+              <ModePicker
+                onSelect={startRound}
+                disabled={busy}
+                allowedModes={roomState.room.modePool}
+              />
+              <button
+                className="surprise-button"
+                disabled={busy}
+                onClick={() => void startRound()}
+              >
+                <span>✦</span>
+                <div>
+                  <b>Bizi şaşırt</b>
+                  <small>
+                    Seçtiğiniz {roomState.room.modePool.length} oyundan dengeli
+                    sıradaki turu aç
+                  </small>
+                </div>
+                <i>↗</i>
+              </button>
+            </>
+          ) : (
+            <HostTurnWait partnerName={partner?.name} />
+          )}
           <button
             className="story-button"
             disabled={historyBusy}
@@ -1904,7 +1946,7 @@ export default function Home() {
               <small>
                 {roomState.room.completedRounds
                   ? `${roomState.room.completedRounds} ortak anıyı yeniden aç`
-                  : "İlk ortak anınız burada birikecek"}
+                  : "Ortak anılarınız burada birikecek ve korunacak"}
               </small>
             </div>
             <i>→</i>
@@ -2663,12 +2705,29 @@ function ModePicker({
   );
 }
 
+function HostTurnWait({ partnerName }: { partnerName?: string }) {
+  return (
+    <div className="host-turn-wait" role="status">
+      <span>⌛</span>
+      <div>
+        <strong>Oda sahibi sıradaki oyunu seçiyor.</strong>
+        <p>
+          {partnerName || "Partnerin"} seçtiğinde yeni tur iki telefonda da
+          otomatik açılacak.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function FinalReveal({
   message,
   names,
   scores,
   competitive,
-  onContinue,
+  isHost,
+  onNewGame,
+  onExit,
   busy,
   compact = false,
 }: {
@@ -2676,7 +2735,9 @@ function FinalReveal({
   names: string[];
   scores: RoomState["scoreboard"];
   competitive: boolean;
-  onContinue: () => void;
+  isHost: boolean;
+  onNewGame: () => void;
+  onExit: () => void;
   busy: boolean;
   compact?: boolean;
 }) {
@@ -2707,9 +2768,49 @@ function FinalReveal({
       <div className="final-line" />
       <p>Mesafe ölçülür. Sevgi ölçülmez.</p>
       {!compact && (
-        <button className="primary-button" disabled={busy} onClick={onContinue}>
-          Oynamaya devam et <span>∞</span>
-        </button>
+        <>
+          {isHost ? (
+            <>
+              <div className="final-actions">
+                <button
+                  className="primary-button"
+                  disabled={busy}
+                  onClick={onNewGame}
+                >
+                  Yeni oyun başlat <span>↻</span>
+                </button>
+                <button
+                  className="final-exit-button"
+                  disabled={busy}
+                  onClick={onExit}
+                >
+                  Odadan çık <span>→</span>
+                </button>
+              </div>
+              <small className="final-new-game-note">
+                Yeni oyunda tur ve puan ilerlemesi sıfırlanır; ortak
+                hikâyeniz korunur.
+              </small>
+            </>
+          ) : (
+            <>
+              <div className="final-host-wait" role="status">
+                <span>⌛</span>
+                <div>
+                  <strong>Yeni oyunu oda sahibi başlatabilir.</strong>
+                  <p>Başlattığında oyun seçim ekranı otomatik açılacak.</p>
+                </div>
+              </div>
+              <button
+                className="final-exit-button guest-exit"
+                disabled={busy}
+                onClick={onExit}
+              >
+                Odadan çık <span>→</span>
+              </button>
+            </>
+          )}
+        </>
       )}
     </section>
   );

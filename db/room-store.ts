@@ -18,6 +18,7 @@ type RoomRow = {
   mode_pool: string;
   play_style: string;
   custom_pack_name: string;
+  game_start_round: number;
   current_round_id: number | null;
 };
 
@@ -87,6 +88,7 @@ export async function ensureSchema() {
       mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}',
       play_style TEXT NOT NULL DEFAULT 'sakin',
       custom_pack_name TEXT NOT NULL DEFAULT 'Bizim Gizli Paketimiz',
+      game_start_round INTEGER NOT NULL DEFAULT 1,
       current_round_id INTEGER,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -182,6 +184,13 @@ export async function ensureSchema() {
       )
       .run();
   }
+  if (!roomColumns.results.some((column) => column.name === "game_start_round")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN game_start_round INTEGER NOT NULL DEFAULT 1",
+      )
+      .run();
+  }
 
   const playerColumns = await db
     .prepare("PRAGMA table_info(players)")
@@ -246,13 +255,15 @@ export async function getRoomState(code: string, viewerId?: string | null) {
   }
 
   const players = await getPlayers(room.id);
+  const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
   const completed = await db
     .prepare(
       `SELECT COUNT(*) AS count FROM rounds r
        WHERE r.room_id = ?
+       AND r.round_number >= ?
        AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
     )
-    .bind(room.id)
+    .bind(room.id, gameStartRound)
     .first<{ count: number }>();
 
   const completedRounds = Number(completed?.count ?? 0);
@@ -269,10 +280,11 @@ export async function getRoomState(code: string, viewerId?: string | null) {
          ), 0) AS matches
        FROM rounds r
        WHERE r.room_id = ?
+         AND r.round_number >= ?
          AND r.type = 'uyum'
          AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
     )
-    .bind(room.id)
+    .bind(room.id, gameStartRound)
     .first<{ played: number; matches: number }>();
   const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
   const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
@@ -308,10 +320,11 @@ export async function getRoomState(code: string, viewerId?: string | null) {
            FROM rounds r
            JOIN responses x ON x.round_id = r.id
            WHERE r.room_id = ?
+             AND r.round_number >= ?
              AND (SELECT COUNT(*) FROM responses c WHERE c.round_id = r.id) >= 2
            ORDER BY r.round_number ASC`,
         )
-        .bind(room.id)
+        .bind(room.id, gameStartRound)
         .all<ScoreResponseRow>()
     : { results: [] as ScoreResponseRow[] };
   const scoring = calculateScores(players, scoreRows.results);
@@ -549,7 +562,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
     round: activeRound
       ? {
           id: activeRound.id,
-          number: activeRound.round_number,
+          number: Math.max(1, activeRound.round_number - gameStartRound + 1),
           type: activeRound.type,
           title: activeRound.title,
           prompt: roundPrompt,

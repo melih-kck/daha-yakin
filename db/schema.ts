@@ -19,6 +19,7 @@ export const rooms = sqliteTable(
     customPackName: text("custom_pack_name")
       .notNull()
       .default("Bizim Gizli Paketimiz"),
+    gameStartRound: integer("game_start_round").notNull().default(1),
     currentRoundId: integer("current_round_id"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
