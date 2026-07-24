@@ -146,7 +146,7 @@ export async function POST(
     }
     const options =
       card.inputType === "players"
-        ? players.map((player) => player.name)
+        ? playerChoiceOptions(players)
         : card.options ?? [];
     const lastRound = await db
       .prepare(
@@ -202,6 +202,22 @@ export async function POST(
       { status: 500 },
     );
   }
+}
+
+function playerChoiceOptions(
+  players: Array<{ name: string; slot: number }>,
+) {
+  const namesAreUnique =
+    new Set(
+      players.map((player) =>
+        player.name.trim().toLocaleLowerCase("tr-TR"),
+      ),
+    ).size === players.length;
+  return players.map((player) =>
+    namesAreUnique
+      ? player.name
+      : `${player.name} · ${player.slot === 1 ? "Oda sahibi" : "Partner"}`,
+  );
 }
 
 function shuffle<T>(items: T[]) {

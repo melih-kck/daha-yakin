@@ -167,6 +167,9 @@ test("ends each game at the goal and gives mode control to the host", async () =
   assert.match(page, /session\.playerId !== roomState\.room\.hostPlayerId/);
   assert.doesNotMatch(page, /continueAfterFinal|finalDismissed/);
   assert.match(roundRoute, /payload\.playerId !== room\.host_player_id/);
+  assert.match(roundRoute, /namesAreUnique/);
+  assert.match(roundRoute, /Oda sahibi/);
+  assert.match(roundRoute, /Partner/);
   assert.match(roundRoute, /Bu oyun tamamlandı/);
   assert.match(newGameRoute, /Yeni oyunu yalnızca oda sahibi başlatabilir/);
   assert.match(newGameRoute, /SET current_round_id = NULL/);

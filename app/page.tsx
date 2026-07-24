@@ -1310,7 +1310,7 @@ export default function Home() {
 
         <section className="feature-strip" aria-label="Oyun özellikleri">
           <div>
-            <span>15+</span>
+            <span>{BUILT_IN_MODES.length}+</span>
             <p>oyun ve özel paket</p>
           </div>
           <div>
