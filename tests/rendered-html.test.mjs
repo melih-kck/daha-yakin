@@ -5,11 +5,11 @@ import test from "node:test";
 const projectRoot = new URL("../", import.meta.url);
 
 test("ships the complete Aramızda experience instead of the starter", async () => {
-  const [page, layout, packageJson, faviconRoute, favicon] = await Promise.all([
+  const [page, layout, packageJson, faviconIco, favicon] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
-    readFile(new URL("../app/favicon.ico/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../public/favicon.ico", import.meta.url), "utf8"),
     readFile(new URL("../public/favicon.svg", import.meta.url), "utf8"),
   ]);
 
@@ -22,7 +22,7 @@ test("ships the complete Aramızda experience instead of the starter", async () 
   assert.doesNotMatch(layout, /Starter Project|codex-preview/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(layout, /favicon\.svg/);
-  assert.match(faviconRoute, /Response\.redirect/);
+  assert.match(faviconIco, /#FF7266/);
   assert.match(favicon, /#FF7266/);
 
   await assert.rejects(access(new URL("app/_sites-preview", projectRoot)));
