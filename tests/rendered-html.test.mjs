@@ -117,6 +117,32 @@ test("ships the four synchronized long-distance games", async () => {
   assert.match(respondRoute, /invalid ranking/);
 });
 
+test("ships the synchronized word-chain and memory games", async () => {
+  const [gameBank, page, roundRoute, respondRoute] = await Promise.all([
+    readFile(new URL("../lib/game-bank.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(
+      new URL("../app/api/rooms/[code]/round/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../app/api/rooms/[code]/respond/route.ts", import.meta.url),
+      "utf8",
+    ),
+  ]);
+
+  for (const mode of ["kelime_zinciri", "hafiza"]) {
+    assert.match(gameBank, new RegExp(`${mode}: \\[`));
+    assert.match(page, new RegExp(`id: "${mode}"`));
+  }
+  assert.match(page, /function WordChainDuel/);
+  assert.match(page, /function MemoryGame/);
+  assert.match(page, /MAÇ SONU ÖDÜLLERİ/);
+  assert.match(roundRoute, /mode === "hafiza"/);
+  assert.match(respondRoute, /isValidWordChainAnswer/);
+  assert.match(respondRoute, /parseMemoryAnswer/);
+});
+
 test("ends each game at the goal and gives mode control to the host", async () => {
   const [page, store, roundRoute, newGameRoute, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -151,7 +177,9 @@ test("ends each game at the goal and gives mode control to the host", async () =
 });
 
 test("scores every competitive round with consistent rules", async () => {
-  const { calculateScores } = await import("../lib/scoring.ts");
+  const { calculateScores, calculateMatchAwards } = await import(
+    "../lib/scoring.ts"
+  );
   const players = [{ id: "p1" }, { id: "p2" }];
   const row = (
     roundId,
@@ -245,6 +273,59 @@ test("scores every competitive round with consistent rules", async () => {
   assert.deepEqual(skillRounds.byRound.get(21), { p1: 2, p2: 1 });
   assert.deepEqual(skillRounds.byRound.get(22), { p1: 2, p2: 2 });
   assert.deepEqual(skillRounds.byRound.get(23), { p2: 2, p1: 1 });
+
+  const miniGames = [
+    row(30, 30, "kelime_zinciri", "p1", "insan", {
+      input_type: "word_chain",
+      elapsed_ms: 800,
+    }),
+    row(30, 31, "kelime_zinciri", "p2", "inci", {
+      input_type: "word_chain",
+      elapsed_ms: 1500,
+    }),
+    row(31, 32, "kelime_zinciri", "p1", "umut", {
+      input_type: "word_chain",
+      elapsed_ms: 900,
+    }),
+    row(31, 33, "kelime_zinciri", "p2", "umut", {
+      input_type: "word_chain",
+      elapsed_ms: 1200,
+    }),
+    row(32, 34, "hafiza", "p1", '{"moves":5}', {
+      input_type: "memory",
+      elapsed_ms: 2200,
+    }),
+    row(32, 35, "hafiza", "p2", '{"moves":7}', {
+      input_type: "memory",
+      elapsed_ms: 3400,
+    }),
+  ];
+  const miniGameScores = calculateScores(players, miniGames);
+  assert.deepEqual(miniGameScores.byRound.get(30), { p1: 2, p2: 1 });
+  assert.deepEqual(miniGameScores.byRound.get(31), { p1: 1 });
+  assert.deepEqual(miniGameScores.byRound.get(32), { p1: 2, p2: 1 });
+  assert.deepEqual(
+    calculateMatchAwards(players, miniGames).map((award) => award.title),
+    ["Kelime Ustası", "Hafıza Şampiyonu"],
+  );
+});
+
+test("validates Turkish word chains and memory results", async () => {
+  const {
+    formatMemoryAnswer,
+    isValidWordChainAnswer,
+    parseMemoryAnswer,
+    wordChainLetter,
+  } = await import("../lib/mini-games.ts");
+
+  assert.equal(wordChainLetter("Sevgi"), "i");
+  assert.equal(isValidWordChainAnswer("Sevgi", "insan"), true);
+  assert.equal(isValidWordChainAnswer("Sevgi", "Sevgi"), false);
+  assert.equal(isValidWordChainAnswer("Sevgi", "kalp"), false);
+  assert.equal(isValidWordChainAnswer("Sevgi", "iki kelime"), false);
+  assert.equal(parseMemoryAnswer('{"moves":7}'), 7);
+  assert.equal(parseMemoryAnswer('{"moves":3}'), null);
+  assert.equal(formatMemoryAnswer('{"moves":7}'), "7 hamlede tamamladı");
 });
 
 test("locks submitted answers and rejects invalid competitive choices", async () => {

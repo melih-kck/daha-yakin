@@ -38,7 +38,9 @@ type ActiveRound = {
     | "guess"
     | "waiting"
     | "taboo"
-    | "ranking";
+    | "ranking"
+    | "word_chain"
+    | "memory";
   options: string[];
   targetPlayerId: string | null;
   targetPlayerName: string | null;
@@ -114,6 +116,12 @@ type RoomState = {
     playerName: string;
     score: number;
   }>;
+  matchAwards: Array<{
+    icon: string;
+    title: string;
+    playerIds: string[];
+    detail: string;
+  }>;
   players: Player[];
   round: ActiveRound | null;
 };
@@ -141,6 +149,8 @@ type GameMode =
   | "yasak_kelime"
   | "siralama"
   | "gizli_gorev"
+  | "kelime_zinciri"
+  | "hafiza"
   | "ozel";
 
 type GameMood = "karisik" | "eglenceli" | "romantik" | "derin" | "cesur";
@@ -259,6 +269,20 @@ const MODES: Array<{
     tone: "pink",
   },
   {
+    id: "kelime_zinciri",
+    icon: "Aa",
+    name: "Kelime Zinciri",
+    description: "Son harften yeni kelime üret; hızlı ve farklı olan öne geçsin.",
+    tone: "lime",
+  },
+  {
+    id: "hafiza",
+    icon: "◫",
+    name: "Hafıza Kartları",
+    description: "Aynı kartları açın; dört çifti en hızlı bulan kazansın.",
+    tone: "violet",
+  },
+  {
     id: "ozel",
     icon: "✦",
     name: "Bizim Gizli Paketimiz",
@@ -315,7 +339,7 @@ const MOODS: Array<{
 ];
 const MOOD_MODE_DEFAULTS: Record<GameMood, GameMode[]> = {
   karisik: BUILT_IN_MODES.map((mode) => mode.id),
-  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev", "kelime_zinciri", "hafiza"],
   romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek", "ciz_tahmin", "siralama", "gizli_gorev"],
   derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek", "siralama", "gizli_gorev"],
   cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli", "ciz_tahmin", "yasak_kelime", "gizli_gorev"],
@@ -732,7 +756,11 @@ export default function Home() {
               elapsedMs ?? Date.now() - quickStartedAt.current,
             ),
           )
-        : undefined;
+        : activeRound.type === "kelime_zinciri"
+          ? Math.min(10_000, Math.max(0, elapsedMs ?? 10_000))
+          : activeRound.type === "hafiza"
+            ? Math.min(60_000, Math.max(0, elapsedMs ?? 60_000))
+            : undefined;
     setBusy(true);
     setError("");
     try {
@@ -1466,6 +1494,7 @@ export default function Home() {
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
           scores={roomState.scoreboard}
+          awards={roomState.matchAwards}
           competitive={roomState.room.playStyle === "rekabetci"}
           isHost={isHost}
           onNewGame={startNewGame}
@@ -1530,6 +1559,24 @@ export default function Home() {
                   <i />
                 </div>
               </div>
+            ) : round.inputType === "word_chain" ? (
+              <WordChainDuel
+                key={round.id}
+                seed={round.options[0] ?? ""}
+                disabled={busy}
+                onSubmit={(word, elapsedMs) =>
+                  void submitAnswer(word, elapsedMs)
+                }
+              />
+            ) : round.inputType === "memory" ? (
+              <MemoryGame
+                key={round.id}
+                cards={round.options}
+                disabled={busy}
+                onComplete={(moves, elapsedMs) =>
+                  void submitAnswer(JSON.stringify({ moves }), elapsedMs)
+                }
+              />
             ) : round.inputType === "drawing" ? (
               <DrawingBoard
                 key={round.id}
@@ -1787,6 +1834,34 @@ export default function Home() {
               </div>
             </div>
           )}
+          {round.type === "kelime_zinciri" && (
+            <div
+              className={`special-game-result ${
+                round.matched ? "matched" : "different"
+              }`}
+            >
+              <span>Aa</span>
+              <div>
+                <strong>
+                  {round.answers.some((item) => item.answer === "Süre doldu")
+                    ? "Süre doldu; geçerli kelime puanı belirledi."
+                    : round.matched
+                      ? "İki farklı kelimeyle zinciri uzattınız."
+                      : "Aynı kelimeyi buldunuz; hızlı olan öne geçti."}
+                </strong>
+                <p>Geçerli ve farklı kelimeler hız puanına da ortak olur.</p>
+              </div>
+            </div>
+          )}
+          {round.type === "hafiza" && (
+            <div className="special-game-result matched">
+              <span>◫</span>
+              <div>
+                <strong>İki hafıza tahtası da tamamlandı.</strong>
+                <p>En kısa sürede bitiren oyuncu hız bonusunu aldı.</p>
+              </div>
+            </div>
+          )}
           {roomState.room.playStyle === "rekabetci" && (
             <RoundPoints
               scores={roomState.scoreboard}
@@ -1863,6 +1938,7 @@ export default function Home() {
           message={roomState.room.finalMessage || ""}
           names={roomState.players.map((player) => player.name)}
           scores={roomState.scoreboard}
+          awards={roomState.matchAwards}
           competitive={roomState.room.playStyle === "rekabetci"}
           isHost={isHost}
           onNewGame={startNewGame}
@@ -2021,6 +2097,20 @@ function getRevealCopy(round: ActiveRound) {
       title: "İki ayrı görev, aynı anda tamamlandı.",
     };
   }
+  if (round.type === "kelime_zinciri") {
+    return {
+      kicker: "KELİMELER ÇARPIŞTI",
+      title: round.matched
+        ? "Zincire iki farklı kelime eklendi."
+        : "Aynı kelime, iki ayrı ekranda belirdi.",
+    };
+  }
+  if (round.type === "hafiza") {
+    return {
+      kicker: "BÜTÜN ÇİFTLER BULUNDU",
+      title: "Hafızanız şimdi süreyle karşı karşıya.",
+    };
+  }
   if (round.type === "ozel") {
     return round.inputType === "done"
       ? {
@@ -2090,6 +2180,230 @@ function getRevealCopy(round: ActiveRound) {
     kicker: "CEVAPLAR AÇILDI",
     title: "İki ayrı cevap, tek hikâye.",
   };
+}
+
+function WordChainDuel({
+  seed,
+  disabled,
+  onSubmit,
+}: {
+  seed: string;
+  disabled: boolean;
+  onSubmit: (word: string, elapsedMs: number) => void;
+}) {
+  const [word, setWord] = useState("");
+  const [seconds, setSeconds] = useState(10);
+  const [locked, setLocked] = useState(false);
+  const startedAt = useRef(0);
+  const submitted = useRef(false);
+  const onSubmitRef = useRef(onSubmit);
+  const letters = seed
+    .trim()
+    .toLocaleLowerCase("tr-TR")
+    .match(/[a-zçğıöşü]/gu);
+  const requiredLetter = letters?.at(-1) ?? "";
+  const normalizedWord = word.trim().toLocaleLowerCase("tr-TR");
+  const valid =
+    normalizedWord.length >= 2 &&
+    /^[a-zçğıöşü]+$/u.test(normalizedWord) &&
+    normalizedWord.startsWith(requiredLetter) &&
+    normalizedWord !== seed.trim().toLocaleLowerCase("tr-TR");
+
+  useEffect(() => {
+    onSubmitRef.current = onSubmit;
+  }, [onSubmit]);
+
+  useEffect(() => {
+    startedAt.current = window.performance.now();
+    submitted.current = false;
+    setLocked(false);
+    setSeconds(10);
+    const timer = window.setInterval(() => {
+      const elapsed = window.performance.now() - startedAt.current;
+      setSeconds(Math.max(0, 10 - Math.floor(elapsed / 1000)));
+      if (elapsed >= 10_000 && !submitted.current) {
+        submitted.current = true;
+        setLocked(true);
+        window.clearInterval(timer);
+        onSubmitRef.current("Süre doldu", 10_000);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [seed]);
+
+  function lockWord() {
+    if (!valid || submitted.current) return;
+    submitted.current = true;
+    setLocked(true);
+    onSubmit(
+      normalizedWord,
+      Math.min(10_000, window.performance.now() - startedAt.current),
+    );
+  }
+
+  return (
+    <div className="word-chain-game">
+      <div className={`word-chain-clock ${seconds <= 3 ? "urgent" : ""}`}>
+        <span>{seconds}</span>
+        <small>saniye</small>
+      </div>
+      <div className="word-chain-link" aria-label="Gerekli başlangıç harfi">
+        <span>{seed}</span>
+        <i>→</i>
+        <strong>{requiredLetter.toLocaleUpperCase("tr-TR")}</strong>
+      </div>
+      <input
+        value={word}
+        onChange={(event) =>
+          setWord(
+            event.target.value
+              .replace(/[^a-zA-ZçÇğĞıİöÖşŞüÜ]/g, "")
+              .slice(0, 32),
+          )
+        }
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && valid && !disabled) lockWord();
+        }}
+        placeholder={`${requiredLetter.toLocaleUpperCase("tr-TR")} ile başlayan kelime`}
+        maxLength={32}
+        autoComplete="off"
+        autoCapitalize="none"
+        disabled={disabled || locked}
+      />
+      <p>
+        Aynı kelimeyi yazarsanız yalnızca hızlı olan puan alır; farklı geçerli
+        kelimelerde ikiniz de puan kazanırsınız.
+      </p>
+      <button
+        className="primary-button full"
+        disabled={disabled || locked || !valid || seconds === 0}
+        onClick={lockWord}
+      >
+        Kelimeyi kilitle <span>→</span>
+      </button>
+    </div>
+  );
+}
+
+function MemoryGame({
+  cards,
+  disabled,
+  onComplete,
+}: {
+  cards: string[];
+  disabled: boolean;
+  onComplete: (moves: number, elapsedMs: number) => void;
+}) {
+  const [openCards, setOpenCards] = useState<number[]>([]);
+  const [matchedCards, setMatchedCards] = useState<number[]>([]);
+  const [moves, setMoves] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const startedAt = useRef(0);
+  const resolving = useRef(false);
+  const submitted = useRef(false);
+  const resolveTimer = useRef<number | null>(null);
+  const onCompleteRef = useRef(onComplete);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    startedAt.current = window.performance.now();
+    const timer = window.setInterval(() => {
+      setSeconds(
+        Math.min(
+          60,
+          Math.floor((window.performance.now() - startedAt.current) / 1000),
+        ),
+      );
+    }, 500);
+    return () => {
+      window.clearInterval(timer);
+      if (resolveTimer.current) window.clearTimeout(resolveTimer.current);
+    };
+  }, []);
+
+  function selectCard(index: number) {
+    if (
+      disabled ||
+      resolving.current ||
+      submitted.current ||
+      openCards.includes(index) ||
+      matchedCards.includes(index)
+    ) {
+      return;
+    }
+
+    if (!openCards.length) {
+      setOpenCards([index]);
+      return;
+    }
+
+    const firstIndex = openCards[0];
+    const nextMoves = moves + 1;
+    setMoves(nextMoves);
+    setOpenCards([firstIndex, index]);
+    resolving.current = true;
+    resolveTimer.current = window.setTimeout(() => {
+      if (cards[firstIndex] === cards[index]) {
+        const nextMatched = [...matchedCards, firstIndex, index];
+        setMatchedCards(nextMatched);
+        if (nextMatched.length === cards.length && !submitted.current) {
+          submitted.current = true;
+          onCompleteRef.current(
+            nextMoves,
+            Math.min(
+              60_000,
+              window.performance.now() - startedAt.current,
+            ),
+          );
+        }
+      }
+      setOpenCards([]);
+      resolving.current = false;
+    }, 520);
+  }
+
+  return (
+    <div className="memory-game">
+      <div className="memory-status">
+        <span>
+          <b>{moves}</b> hamle
+        </span>
+        <span>
+          <b>{matchedCards.length / 2}/4</b> çift
+        </span>
+        <span>
+          <b>{seconds}</b> sn
+        </span>
+      </div>
+      <div className="memory-grid" aria-label="Hafıza kartları">
+        {cards.map((card, index) => {
+          const visible =
+            openCards.includes(index) || matchedCards.includes(index);
+          const matched = matchedCards.includes(index);
+          return (
+            <button
+              type="button"
+              className={`${visible ? "visible" : ""} ${
+                matched ? "matched" : ""
+              }`}
+              key={`${index}-${card}`}
+              disabled={disabled || matched}
+              onClick={() => selectCard(index)}
+              aria-label={
+                visible ? `Kart: ${card}` : `${index + 1}. kapalı kart`
+              }
+            >
+              <span>{visible ? card : "✦"}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p>Dört çifti bulduğunda sonuç otomatik olarak kilitlenir.</p>
+    </div>
+  );
 }
 
 type DrawingPoint = [number, number];
@@ -2530,6 +2844,10 @@ function Scoreboard({
             <b>Gizli görev:</b> ilk tamamlayan +2, diğer oyuncu +1.
           </p>
           <p>
+            <b>Kelime ve hafıza:</b> en hızlı geçerli sonuç +2, diğer geçerli
+            sonuç +1; aynı kelimede yalnızca hızlı olan +1 alır.
+          </p>
+          <p>
             <b>Katılım:</b> sohbet, anı, emoji, özel soru ve ortak görevleri
             tamamlayan ikiniz de +1 alırsınız.
           </p>
@@ -2752,6 +3070,7 @@ function FinalReveal({
   message,
   names,
   scores,
+  awards,
   competitive,
   isHost,
   onNewGame,
@@ -2762,6 +3081,7 @@ function FinalReveal({
   message: string;
   names: string[];
   scores: RoomState["scoreboard"];
+  awards: RoomState["matchAwards"];
   competitive: boolean;
   isHost: boolean;
   onNewGame: () => void;
@@ -2791,6 +3111,39 @@ function FinalReveal({
           </strong>
           <p>{scores.map((player) => `${player.playerName} ${player.score}`).join(" · ")}</p>
         </div>
+      )}
+      {competitive && scores.length === 2 && (
+        <section className="match-awards" aria-label="Maç sonu ödülleri">
+          <span>MAÇ SONU ÖDÜLLERİ</span>
+          <div>
+            {(awards.length
+              ? awards
+              : [
+                  {
+                    icon: "♥",
+                    title: "Biz Takımı",
+                    playerIds: scores.map((player) => player.playerId),
+                    detail: "Bütün turları birlikte tamamladınız",
+                  },
+                ]
+            ).map((award) => {
+              const awardNames = scores
+                .filter((player) => award.playerIds.includes(player.playerId))
+                .map((player) => player.playerName)
+                .join(" & ");
+              return (
+                <article key={`${award.title}-${award.playerIds.join("-")}`}>
+                  <i>{award.icon}</i>
+                  <div>
+                    <small>{award.title}</small>
+                    <strong>{awardNames}</strong>
+                    <p>{award.detail}</p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
       <blockquote>{message}</blockquote>
       <div className="final-line" />

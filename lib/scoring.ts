@@ -1,3 +1,5 @@
+import { normalizeTurkishWord, parseMemoryAnswer } from "./mini-games.ts";
+
 export type ScoringPlayer = {
   id: string;
 };
@@ -12,6 +14,13 @@ export type ScoringResponse = {
   player_id: string;
   answer: string;
   elapsed_ms: number | null;
+};
+
+export type MatchAward = {
+  icon: string;
+  title: string;
+  playerIds: string[];
+  detail: string;
 };
 
 export function calculateScores(
@@ -110,6 +119,48 @@ export function calculateScores(
       continue;
     }
 
+    if (type === "kelime_zinciri") {
+      const valid = answers.filter(
+        (answer) =>
+          answer.answer !== "Süre doldu" &&
+          answer.elapsed_ms !== null &&
+          answer.elapsed_ms <= 10_000,
+      );
+      if (!valid.length) continue;
+      const fastest = Math.min(
+        ...valid.map((answer) => answer.elapsed_ms ?? 10_000),
+      );
+      const duplicated =
+        valid.length === 2 &&
+        normalizeTurkishWord(valid[0].answer) ===
+          normalizeTurkishWord(valid[1].answer);
+      valid.forEach((answer) => {
+        if (answer.elapsed_ms === fastest) {
+          award(roundId, answer.player_id, duplicated ? 1 : 2);
+        } else if (!duplicated) {
+          award(roundId, answer.player_id, 1);
+        }
+      });
+      continue;
+    }
+
+    if (type === "hafiza") {
+      const valid = answers.filter(
+        (answer) =>
+          parseMemoryAnswer(answer.answer) !== null &&
+          answer.elapsed_ms !== null &&
+          answer.elapsed_ms <= 60_000,
+      );
+      if (!valid.length) continue;
+      const fastest = Math.min(
+        ...valid.map((answer) => answer.elapsed_ms ?? 60_000),
+      );
+      valid.forEach((answer) =>
+        award(roundId, answer.player_id, answer.elapsed_ms === fastest ? 2 : 1),
+      );
+      continue;
+    }
+
     if (
       type === "gorev" ||
       (type === "ozel" && answers[0].input_type === "done") ||
@@ -121,6 +172,112 @@ export function calculateScores(
   }
 
   return { scores, byRound };
+}
+
+export function calculateMatchAwards(
+  players: ScoringPlayer[],
+  rows: ScoringResponse[],
+): MatchAward[] {
+  const awards: MatchAward[] = [];
+  const scoring = calculateScores(players, rows);
+
+  addTimedAward(
+    awards,
+    rows.filter(
+      (row) =>
+        row.type === "bes_saniye" &&
+        row.answer !== "Süre doldu" &&
+        row.elapsed_ms !== null,
+    ),
+    "⚡",
+    "Hız Yıldızı",
+    (winner, elapsed) =>
+      `${formatSeconds(elapsed)} saniyede “${winner.answer}” seçti`,
+  );
+  addTimedAward(
+    awards,
+    rows.filter(
+      (row) =>
+        row.type === "kelime_zinciri" &&
+        row.answer !== "Süre doldu" &&
+        row.elapsed_ms !== null,
+    ),
+    "Aa",
+    "Kelime Ustası",
+    (winner, elapsed) =>
+      `“${winner.answer}” · ${formatSeconds(elapsed)} saniye`,
+  );
+  addTimedAward(
+    awards,
+    rows.filter(
+      (row) =>
+        row.type === "hafiza" &&
+        parseMemoryAnswer(row.answer) !== null &&
+        row.elapsed_ms !== null,
+    ),
+    "◫",
+    "Hafıza Şampiyonu",
+    (winner, elapsed) =>
+      `${parseMemoryAnswer(winner.answer)} hamle · ${formatSeconds(elapsed)} saniye`,
+  );
+
+  const guessTypes = new Set([
+    "tahmin",
+    "quiz",
+    "ciz_tahmin",
+    "yasak_kelime",
+  ]);
+  const guessPoints = new Map(players.map((player) => [player.id, 0]));
+  for (const row of rows) {
+    if (
+      guessTypes.has(row.type) &&
+      row.player_id !== row.target_player_id
+    ) {
+      const points = scoring.byRound.get(row.round_id)?.[row.player_id] ?? 0;
+      guessPoints.set(row.player_id, (guessPoints.get(row.player_id) ?? 0) + points);
+    }
+  }
+  const bestGuessScore = Math.max(...guessPoints.values(), 0);
+  if (bestGuessScore > 0) {
+    awards.push({
+      icon: "◎",
+      title: "Tahmin Ustası",
+      playerIds: Array.from(guessPoints)
+        .filter(([, points]) => points === bestGuessScore)
+        .map(([playerId]) => playerId),
+      detail: `${bestGuessScore} tahmin puanı topladı`,
+    });
+  }
+
+  return awards.slice(0, 4);
+}
+
+function addTimedAward(
+  awards: MatchAward[],
+  candidates: ScoringResponse[],
+  icon: string,
+  title: string,
+  detail: (winner: ScoringResponse, elapsedMs: number) => string,
+) {
+  if (!candidates.length) return;
+  const fastest = Math.min(
+    ...candidates.map((candidate) => candidate.elapsed_ms ?? 60_000),
+  );
+  const winners = candidates.filter(
+    (candidate) => candidate.elapsed_ms === fastest,
+  );
+  awards.push({
+    icon,
+    title,
+    playerIds: Array.from(new Set(winners.map((winner) => winner.player_id))),
+    detail: detail(winners[0], fastest),
+  });
+}
+
+function formatSeconds(elapsedMs: number) {
+  return (elapsedMs / 1000).toLocaleString("tr-TR", {
+    maximumFractionDigits: 1,
+  });
 }
 
 function parseOptions(value: string) {

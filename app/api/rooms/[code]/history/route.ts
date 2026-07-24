@@ -4,6 +4,7 @@ import {
   getPlayers,
   getRawDb,
 } from "../../../../../db/room-store";
+import { formatMemoryAnswer } from "../../../../../lib/mini-games";
 
 type HistoryRow = {
   id: number;
@@ -166,6 +167,14 @@ export async function GET(
           answer:
             item.options[Math.max(0, answer.playerSlot - 1)] ??
             "Gizli görev tamamlandı.",
+        }));
+      }
+
+      if (item.type === "hafiza") {
+        answers = item.answers.map((answer) => ({
+          playerId: answer.playerId,
+          playerName: answer.playerName,
+          answer: formatMemoryAnswer(answer.answer),
         }));
       }
 

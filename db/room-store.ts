@@ -6,8 +6,13 @@ import {
 } from "../lib/game-bank";
 import {
   calculateScores,
+  calculateMatchAwards,
   type ScoringResponse,
 } from "../lib/scoring";
+import {
+  formatMemoryAnswer,
+  normalizeTurkishWord,
+} from "../lib/mini-games";
 
 export const DEFAULT_FINAL_GOAL = 8;
 const DEFAULT_MODE_POOL_JSON = JSON.stringify(BUILT_IN_GAME_MODES);
@@ -320,6 +325,9 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         .all<ScoringResponse>()
     : { results: [] as ScoringResponse[] };
   const scoring = calculateScores(players, scoreRows.results);
+  const matchAwards = competitive
+    ? calculateMatchAwards(players, scoreRows.results)
+    : [];
   let activeRound: RoundRow | null = null;
   let answerRows: ResponseRow[] = [];
 
@@ -508,6 +516,31 @@ export async function getRoomState(code: string, viewerId?: string | null) {
     }
   }
 
+  if (activeRound?.type === "kelime_zinciri") {
+    roundInputType = "word_chain";
+    if (revealed) {
+      const validAnswers = answerRows.filter(
+        (response) => response.answer !== "Süre doldu",
+      );
+      roundMatched =
+        validAnswers.length === 2 &&
+        normalizeTurkishWord(validAnswers[0].answer) !==
+          normalizeTurkishWord(validAnswers[1].answer);
+    }
+  }
+
+  if (activeRound?.type === "hafiza") {
+    roundInputType = "memory";
+    roundMatched = null;
+    if (revealed) {
+      roundAnswers = answerRows.map((response) => ({
+        playerId: response.player_id,
+        playerName: response.player_name,
+        answer: formatMemoryAnswer(response.answer),
+      }));
+    }
+  }
+
   return {
     room: {
       code: room.code,
@@ -546,6 +579,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       playerName: player.name,
       score: scoring.scores.get(player.id) ?? 0,
     })),
+    matchAwards,
     players: players.map((player) => ({
       id: player.id,
       name: player.name,

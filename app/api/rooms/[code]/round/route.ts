@@ -140,6 +140,9 @@ export async function POST(
         used.results.slice(-24).map((row) => row.prompt),
         mood,
       );
+      if (mode === "hafiza" && card.options) {
+        card = { ...card, options: shuffle(card.options) };
+      }
     }
     const options =
       card.inputType === "players"
@@ -199,6 +202,18 @@ export async function POST(
       { status: 500 },
     );
   }
+}
+
+function shuffle<T>(items: T[]) {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [
+      shuffled[swapIndex],
+      shuffled[index],
+    ];
+  }
+  return shuffled;
 }
 
 function parseModePool(value: string | null | undefined): GameMode[] {

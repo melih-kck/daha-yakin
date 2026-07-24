@@ -4,6 +4,11 @@ import {
   getPlayers,
   getRawDb,
 } from "../../../../../db/room-store";
+import {
+  isValidWordChainAnswer,
+  parseMemoryAnswer,
+  wordChainLetter,
+} from "../../../../../lib/mini-games";
 
 export async function POST(
   request: Request,
@@ -66,7 +71,9 @@ export async function POST(
 
     const roundOptions = parseOptions(activeRound.options_json);
     const timedOut =
-      activeRound.type === "bes_saniye" && rawAnswer === "Süre doldu";
+      (activeRound.type === "bes_saniye" ||
+        activeRound.type === "kelime_zinciri") &&
+      rawAnswer === "Süre doldu";
     if (
       (activeRound.input_type === "choice" ||
         activeRound.input_type === "players") &&
@@ -88,8 +95,43 @@ export async function POST(
         { status: 400 },
       );
     }
+    if (activeRound.type === "kelime_zinciri") {
+      const seed = roundOptions[0] ?? "";
+      if (
+        !timedOut &&
+        (elapsedMs === null ||
+          elapsedMs > 10_000 ||
+          !isValidWordChainAnswer(seed, rawAnswer))
+      ) {
+        const letter = wordChainLetter(seed).toLocaleUpperCase("tr-TR");
+        return Response.json(
+          {
+            error: letter
+              ? `Kelimen “${letter}” harfiyle başlamalı ve yalnızca harf içermeli.`
+              : "Kelime zinciri cevabı geçerli değil.",
+          },
+          { status: 400 },
+        );
+      }
+    }
+    if (
+      activeRound.type === "hafiza" &&
+      (elapsedMs === null ||
+        elapsedMs > 60_000 ||
+        parseMemoryAnswer(rawAnswer) === null)
+    ) {
+      return Response.json(
+        { error: "Hafıza turu sonucu geçerli değil." },
+        { status: 400 },
+      );
+    }
 
-    let answerLimit = activeRound.type === "siralama" ? 2_000 : 500;
+    let answerLimit =
+      activeRound.type === "siralama"
+        ? 2_000
+        : activeRound.type === "kelime_zinciri"
+          ? 32
+          : 500;
     if (
       activeRound.type === "ciz_tahmin" &&
       activeRound.target_player_id === payload.playerId
@@ -173,7 +215,13 @@ export async function POST(
         ? timedOut
           ? 5000
           : elapsedMs
-        : null;
+        : activeRound.type === "kelime_zinciri"
+          ? timedOut
+            ? 10_000
+            : elapsedMs
+          : activeRound.type === "hafiza"
+            ? elapsedMs
+            : null;
 
     const existing = await db
       .prepare(

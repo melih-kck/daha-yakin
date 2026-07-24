@@ -14,6 +14,8 @@ export type GameMode =
   | "yasak_kelime"
   | "siralama"
   | "gizli_gorev"
+  | "kelime_zinciri"
+  | "hafiza"
   | "ozel";
 
 export type GameMood =
@@ -35,7 +37,9 @@ export type GameCard = {
     | "drawing"
     | "taboo"
     | "ranking"
-    | "secret_task";
+    | "secret_task"
+    | "word_chain"
+    | "memory";
   options?: string[];
 };
 
@@ -118,6 +122,25 @@ const secretMission = (first: string, second: string): GameCard => ({
   prompt: "Sana özel görevi tamamla; partnerinin görevi şimdilik gizli.",
   inputType: "secret_task",
   options: [first, second],
+});
+
+const wordChain = (seed: string): GameCard => ({
+  type: "kelime_zinciri",
+  title: "Kelime Zinciri Düellosu",
+  prompt: `“${seed}” kelimesinin son harfiyle başlayan yeni bir kelime yaz.`,
+  inputType: "word_chain",
+  options: [seed],
+});
+
+const memory = (
+  title: string,
+  symbols: [string, string, string, string],
+): GameCard => ({
+  type: "hafiza",
+  title: "Hafıza Kartları",
+  prompt: `${title}: dört çifti en az hamlede ve en hızlı şekilde bul.`,
+  inputType: "memory",
+  options: symbols.flatMap((symbol) => [symbol, symbol]),
 });
 
 export const GAME_BANK: Record<GameMode, GameCard[]> = {
@@ -632,6 +655,28 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
       "Gelecekteki sıradan bir gününüzü kısaca anlat.",
     ),
   ],
+  kelime_zinciri: [
+    wordChain("Kalp"),
+    wordChain("Sevgi"),
+    wordChain("Hayal"),
+    wordChain("Gülümseme"),
+    wordChain("Yıldız"),
+    wordChain("Mesafe"),
+    wordChain("Buluşma"),
+    wordChain("Kahkaha"),
+    wordChain("Sürpriz"),
+    wordChain("Mutluluk"),
+    wordChain("Gelecek"),
+    wordChain("Huzur"),
+  ],
+  hafiza: [
+    memory("Bizim küçük dünyamız", ["♥", "☕", "♫", "✈"]),
+    memory("Tatlı bir buluşma", ["🍓", "🌙", "🌹", "🎁"]),
+    memory("Birlikte yolculuk", ["🚗", "🧭", "🏕️", "📷"]),
+    memory("Film gecesi", ["🎬", "🍿", "🥤", "⭐"]),
+    memory("Ortak hayaller", ["🏡", "🐾", "🌊", "🌿"]),
+    memory("Kahkaha turu", ["😂", "🎈", "🎲", "🍕"]),
+  ],
   ozel: [],
 };
 
@@ -649,7 +694,7 @@ export const GAME_MOODS: GameMood[] = [
 
 const MOOD_MODES: Record<GameMood, GameMode[]> = {
   karisik: BUILT_IN_GAME_MODES,
-  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev"],
+  eglenceli: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "gorev", "hizli", "emoji", "ciz_tahmin", "yasak_kelime", "siralama", "gizli_gorev", "kelime_zinciri", "hafiza"],
   romantik: ["uyum", "hangimiz", "quiz", "sohbet", "ani", "gorev", "gelecek", "ciz_tahmin", "siralama", "gizli_gorev"],
   derin: ["uyum", "hangimiz", "quiz", "tahmin", "sohbet", "ani", "gelecek", "siralama", "gizli_gorev"],
   cesur: ["uyum", "hangimiz", "bes_saniye", "quiz", "tahmin", "sohbet", "gorev", "hizli", "ciz_tahmin", "yasak_kelime", "gizli_gorev"],
