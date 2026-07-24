@@ -38,7 +38,8 @@ export async function POST(
         { status: 409 },
       );
     }
-    const activeRound = await getRawDb()
+    const db = getRawDb();
+    const activeRound = await db
       .prepare(
         "SELECT type, input_type, target_player_id, options_json FROM rounds WHERE id = ? AND room_id = ?",
       )
@@ -60,6 +61,31 @@ export async function POST(
       return Response.json(
         { error: "Bu oyuncu odada değil." },
         { status: 403 },
+      );
+    }
+
+    const roundOptions = parseOptions(activeRound.options_json);
+    const timedOut =
+      activeRound.type === "bes_saniye" && rawAnswer === "Süre doldu";
+    if (
+      (activeRound.input_type === "choice" ||
+        activeRound.input_type === "players") &&
+      !timedOut &&
+      !roundOptions.includes(rawAnswer)
+    ) {
+      return Response.json(
+        { error: "Bu cevap turun geçerli seçeneklerinden biri değil." },
+        { status: 400 },
+      );
+    }
+    if (
+      activeRound.type === "bes_saniye" &&
+      !timedOut &&
+      (elapsedMs === null || elapsedMs > 5000)
+    ) {
+      return Response.json(
+        { error: "Hızlı tur süresi geçerli değil." },
+        { status: 400 },
       );
     }
 
@@ -117,15 +143,15 @@ export async function POST(
       }
       try {
         const order = JSON.parse(rawAnswer);
-        const roundOptions = JSON.parse(activeRound.options_json);
+        const rankingOptions = JSON.parse(activeRound.options_json);
         if (
           !Array.isArray(order) ||
           order.length !== 4 ||
           order.some((item) => typeof item !== "string") ||
           new Set(order).size !== 4 ||
-          !Array.isArray(roundOptions) ||
-          roundOptions.length !== 4 ||
-          order.some((item) => !roundOptions.includes(item))
+          !Array.isArray(rankingOptions) ||
+          rankingOptions.length !== 4 ||
+          order.some((item) => !rankingOptions.includes(item))
         ) {
           throw new Error("invalid ranking");
         }
@@ -142,19 +168,49 @@ export async function POST(
         activeRound.target_player_id === payload.playerId)
         ? rawAnswer
         : rawAnswer.slice(0, answerLimit);
+    const storedElapsedMs =
+      activeRound.type === "bes_saniye"
+        ? timedOut
+          ? 5000
+          : elapsedMs
+        : null;
 
-    await getRawDb()
+    const existing = await db
       .prepare(
-        `INSERT INTO responses (round_id, player_id, answer, elapsed_ms)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(round_id, player_id)
-         DO UPDATE SET
-           answer = excluded.answer,
-           elapsed_ms = excluded.elapsed_ms,
-           updated_at = CURRENT_TIMESTAMP`,
+        "SELECT answer FROM responses WHERE round_id = ? AND player_id = ?",
       )
-      .bind(payload.roundId, payload.playerId, answer, elapsedMs)
+      .bind(payload.roundId, payload.playerId)
+      .first<{ answer: string }>();
+    if (existing) {
+      if (existing.answer === answer) {
+        return Response.json({ ok: true, locked: true });
+      }
+      return Response.json(
+        { error: "Cevabın kilitlendi; bu turda değiştirilemez." },
+        { status: 409 },
+      );
+    }
+
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO responses (round_id, player_id, answer, elapsed_ms)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(payload.roundId, payload.playerId, answer, storedElapsedMs)
       .run();
+
+    const locked = await db
+      .prepare(
+        "SELECT answer FROM responses WHERE round_id = ? AND player_id = ?",
+      )
+      .bind(payload.roundId, payload.playerId)
+      .first<{ answer: string }>();
+    if (locked?.answer !== answer) {
+      return Response.json(
+        { error: "Cevabın kilitlendi; bu turda değiştirilemez." },
+        { status: 409 },
+      );
+    }
 
     return Response.json({ ok: true });
   } catch (error) {
@@ -167,5 +223,14 @@ export async function POST(
       },
       { status: 500 },
     );
+  }
+}
+
+function parseOptions(value: string) {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
   }
 }

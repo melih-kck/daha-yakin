@@ -149,3 +149,112 @@ test("ends each game at the goal and gives mode control to the host", async () =
   assert.match(store, /activeRound\.round_number - gameStartRound \+ 1/);
   assert.match(migration, /ADD `game_start_round`/);
 });
+
+test("scores every competitive round with consistent rules", async () => {
+  const { calculateScores } = await import("../lib/scoring.ts");
+  const players = [{ id: "p1" }, { id: "p2" }];
+  const row = (
+    roundId,
+    responseId,
+    type,
+    playerId,
+    answer,
+    extras = {},
+  ) => ({
+    round_id: roundId,
+    response_id: responseId,
+    type,
+    input_type: "text",
+    options_json: "[]",
+    target_player_id: null,
+    player_id: playerId,
+    answer,
+    elapsed_ms: null,
+    ...extras,
+  });
+
+  const participation = calculateScores(players, [
+    row(1, 1, "sohbet", "p1", "Cevap 1"),
+    row(1, 2, "sohbet", "p2", "Cevap 2"),
+    row(2, 3, "ani", "p1", "Anı 1"),
+    row(2, 4, "ani", "p2", "Anı 2"),
+    row(3, 5, "emoji", "p1", "♥"),
+    row(3, 6, "emoji", "p2", "☺"),
+    row(4, 7, "ozel", "p1", "Özel 1"),
+    row(4, 8, "ozel", "p2", "Özel 2"),
+  ]);
+  assert.equal(participation.scores.get("p1"), 4);
+  assert.equal(participation.scores.get("p2"), 4);
+
+  const speed = calculateScores(players, [
+    row(10, 10, "bes_saniye", "p1", "A", {
+      input_type: "choice",
+      elapsed_ms: 900,
+    }),
+    row(10, 11, "bes_saniye", "p2", "B", {
+      input_type: "choice",
+      elapsed_ms: 1700,
+    }),
+    row(11, 12, "bes_saniye", "p1", "Süre doldu", {
+      input_type: "choice",
+      elapsed_ms: 5000,
+    }),
+    row(11, 13, "bes_saniye", "p2", "A", {
+      input_type: "choice",
+      elapsed_ms: 1200,
+    }),
+  ]);
+  assert.deepEqual(speed.byRound.get(10), { p1: 2, p2: 1 });
+  assert.deepEqual(speed.byRound.get(11), { p2: 2 });
+
+  const skillRounds = calculateScores(players, [
+    row(20, 20, "tahmin", "p1", "Sahil", {
+      input_type: "choice",
+      target_player_id: "p1",
+    }),
+    row(20, 21, "tahmin", "p2", "Sahil", {
+      input_type: "choice",
+      target_player_id: "p1",
+    }),
+    row(21, 22, "ciz_tahmin", "p2", "[[0,0],[1,1]]", {
+      input_type: "drawing",
+      options_json: '["Kalp"]',
+      target_player_id: "p2",
+    }),
+    row(21, 23, "ciz_tahmin", "p1", "kalp!", {
+      input_type: "drawing",
+      options_json: '["Kalp"]',
+      target_player_id: "p2",
+    }),
+    row(22, 24, "siralama", "p1", '["A","B","C","D"]', {
+      input_type: "ranking",
+      options_json: '["A","B","C","D"]',
+    }),
+    row(22, 25, "siralama", "p2", '["A","B","C","D"]', {
+      input_type: "ranking",
+      options_json: '["A","B","C","D"]',
+    }),
+    row(23, 27, "gizli_gorev", "p1", "Bitti", {
+      input_type: "secret_task",
+    }),
+    row(23, 26, "gizli_gorev", "p2", "Bitti", {
+      input_type: "secret_task",
+    }),
+  ]);
+  assert.deepEqual(skillRounds.byRound.get(20), { p2: 2 });
+  assert.deepEqual(skillRounds.byRound.get(21), { p1: 2, p2: 1 });
+  assert.deepEqual(skillRounds.byRound.get(22), { p1: 2, p2: 2 });
+  assert.deepEqual(skillRounds.byRound.get(23), { p2: 2, p1: 1 });
+});
+
+test("locks submitted answers and rejects invalid competitive choices", async () => {
+  const respondRoute = await readFile(
+    new URL("../app/api/rooms/[code]/respond/route.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(respondRoute, /Bu cevap turun geçerli seçeneklerinden biri değil/);
+  assert.match(respondRoute, /Cevabın kilitlendi; bu turda değiştirilemez/);
+  assert.match(respondRoute, /INSERT OR IGNORE INTO responses/);
+  assert.doesNotMatch(respondRoute, /DO UPDATE SET/);
+});

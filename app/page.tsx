@@ -2490,24 +2490,52 @@ function Scoreboard({
   scores: RoomState["scoreboard"];
 }) {
   return (
-    <section className="scoreboard" aria-label="Puan tablosu">
-      <span className="scoreboard-label">REKABETÇİ MAÇ</span>
-      {scores.slice(0, 1).map((player) => (
-        <div className="score-player" key={player.playerId}>
-          <span>{player.playerName.charAt(0).toUpperCase()}</span>
-          <b>{player.playerName}</b>
-          <strong>{player.score}</strong>
+    <>
+      <section className="scoreboard" aria-label="Puan tablosu">
+        <span className="scoreboard-label">REKABETÇİ MAÇ</span>
+        {scores.slice(0, 1).map((player) => (
+          <div className="score-player" key={player.playerId}>
+            <span>{player.playerName.charAt(0).toUpperCase()}</span>
+            <b>{player.playerName}</b>
+            <strong>{player.score}</strong>
+          </div>
+        ))}
+        <i className="score-divider">:</i>
+        {scores.slice(1, 2).map((player) => (
+          <div className="score-player" key={player.playerId}>
+            <span>{player.playerName.charAt(0).toUpperCase()}</span>
+            <b>{player.playerName}</b>
+            <strong>{player.score}</strong>
+          </div>
+        ))}
+      </section>
+      <details className="score-guide">
+        <summary>
+          Puan kuralları <span>↓</span>
+        </summary>
+        <div>
+          <p>
+            <b>Doğru tahmin:</b> tahmin eden +2; çizim ve yasak kelimede anlatan
+            ayrıca +1.
+          </p>
+          <p>
+            <b>Hız yarışı:</b> en hızlı geçerli cevap +2, diğer geçerli cevap
+            +1.
+          </p>
+          <p>
+            <b>Uyum:</b> aynı seçim +1’er; sıralamada tam eşleşme +2’şer,
+            %75 ve üzeri +1’er.
+          </p>
+          <p>
+            <b>Gizli görev:</b> ilk tamamlayan +2, diğer oyuncu +1.
+          </p>
+          <p>
+            <b>Katılım:</b> sohbet, anı, emoji, özel soru ve ortak görevleri
+            tamamlayan ikiniz de +1 alırsınız.
+          </p>
         </div>
-      ))}
-      <i className="score-divider">:</i>
-      {scores.slice(1, 2).map((player) => (
-        <div className="score-player" key={player.playerId}>
-          <span>{player.playerName.charAt(0).toUpperCase()}</span>
-          <b>{player.playerName}</b>
-          <strong>{player.score}</strong>
-        </div>
-      ))}
-    </section>
+      </details>
+    </>
   );
 }
 

@@ -358,7 +358,7 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
     text("ani", "Bizim Arşiv", "Sesimi ilk kez duyduğun anı hatırlıyor musun? Ne hissetmiştin?"),
   ],
   gorev: [
-    task("Bir dakika boyunca konuşmadan görüntülü aramada birbirinize bakın. İlk gülen kaybeder."),
+    task("Bir dakika boyunca konuşmadan görüntülü aramada birbirinize bakın. Gülmeden tamamlamaya çalışın."),
     task("Telefonunuzdan birbirinizi hatırlatan bir fotoğraf bulun ve aynı anda gönderin."),
     task("30 saniyelik bir ses kaydıyla partnerinize bugün onu neden sevdiğinizi anlatın."),
     task("Bulunduğunuz yerde partnerinizin en sevdiği renkte bir eşya bulun ve gösterin."),
