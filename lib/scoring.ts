@@ -1,4 +1,8 @@
 import { normalizeTurkishWord, parseMemoryAnswer } from "./mini-games.ts";
+import {
+  timedLimitMs,
+  type ScoringJokerUse,
+} from "./jokers.ts";
 
 export type ScoringPlayer = {
   id: string;
@@ -26,6 +30,7 @@ export type MatchAward = {
 export function calculateScores(
   players: ScoringPlayer[],
   rows: ScoringResponse[],
+  jokerUses: ScoringJokerUse[] = [],
 ) {
   const scores = new Map(players.map((player) => [player.id, 0]));
   const byRound = new Map<number, Record<string, number>>();
@@ -40,6 +45,15 @@ export function calculateScores(
     const roundAwards = byRound.get(roundId) ?? {};
     roundAwards[playerId] = (roundAwards[playerId] ?? 0) + points;
     byRound.set(roundId, roundAwards);
+  }
+
+  function hasExtraTime(roundId: number, playerId: string) {
+    return jokerUses.some(
+      (jokerUse) =>
+        jokerUse.round_id === roundId &&
+        jokerUse.player_id === playerId &&
+        jokerUse.joker_type === "extra_time",
+    );
   }
 
   for (const [roundId, answers] of grouped) {
@@ -107,7 +121,11 @@ export function calculateScores(
         (answer) =>
           answer.answer !== "Süre doldu" &&
           answer.elapsed_ms !== null &&
-          answer.elapsed_ms <= 5000,
+          answer.elapsed_ms <=
+            (timedLimitMs(
+              type,
+              hasExtraTime(roundId, answer.player_id),
+            ) ?? 5_000),
       );
       if (!valid.length) continue;
       const fastest = Math.min(
@@ -124,7 +142,11 @@ export function calculateScores(
         (answer) =>
           answer.answer !== "Süre doldu" &&
           answer.elapsed_ms !== null &&
-          answer.elapsed_ms <= 10_000,
+          answer.elapsed_ms <=
+            (timedLimitMs(
+              type,
+              hasExtraTime(roundId, answer.player_id),
+            ) ?? 10_000),
       );
       if (!valid.length) continue;
       const fastest = Math.min(
@@ -149,7 +171,11 @@ export function calculateScores(
         (answer) =>
           parseMemoryAnswer(answer.answer) !== null &&
           answer.elapsed_ms !== null &&
-          answer.elapsed_ms <= 60_000,
+          answer.elapsed_ms <=
+            (timedLimitMs(
+              type,
+              hasExtraTime(roundId, answer.player_id),
+            ) ?? 60_000),
       );
       if (!valid.length) continue;
       const fastest = Math.min(
@@ -171,15 +197,51 @@ export function calculateScores(
     }
   }
 
+  for (const jokerUse of jokerUses) {
+    if (
+      jokerUse.joker_type !== "double_points" ||
+      jokerUse.round_id === null
+    ) {
+      continue;
+    }
+    const basePoints =
+      byRound.get(jokerUse.round_id)?.[jokerUse.player_id] ?? 0;
+    if (basePoints > 0) {
+      award(jokerUse.round_id, jokerUse.player_id, basePoints);
+    }
+  }
+
+  for (const jokerUse of jokerUses) {
+    if (
+      jokerUse.joker_type !== "answer_guess" ||
+      jokerUse.round_id === null
+    ) {
+      continue;
+    }
+    const prediction = parsePrediction(jokerUse.payload_json);
+    const answers = grouped.get(jokerUse.round_id) ?? [];
+    const partnerAnswer = answers.find(
+      (answer) => answer.player_id !== jokerUse.player_id,
+    );
+    if (
+      prediction &&
+      partnerAnswer &&
+      normalizeAnswer(prediction) === normalizeAnswer(partnerAnswer.answer)
+    ) {
+      award(jokerUse.round_id, jokerUse.player_id, 2);
+    }
+  }
+
   return { scores, byRound };
 }
 
 export function calculateMatchAwards(
   players: ScoringPlayer[],
   rows: ScoringResponse[],
+  jokerUses: ScoringJokerUse[] = [],
 ): MatchAward[] {
   const awards: MatchAward[] = [];
-  const scoring = calculateScores(players, rows);
+  const scoring = calculateScores(players, rows, jokerUses);
 
   addTimedAward(
     awards,
@@ -278,6 +340,17 @@ function formatSeconds(elapsedMs: number) {
   return (elapsedMs / 1000).toLocaleString("tr-TR", {
     maximumFractionDigits: 1,
   });
+}
+
+function parsePrediction(value: string) {
+  try {
+    const parsed = JSON.parse(value) as { prediction?: unknown };
+    return typeof parsed.prediction === "string"
+      ? parsed.prediction
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseOptions(value: string) {

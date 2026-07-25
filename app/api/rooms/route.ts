@@ -5,6 +5,10 @@ import {
   normalizeGameModes,
   type GameMode,
 } from "../../../lib/game-bank";
+import {
+  isNightPackSelection,
+  type NightPackSelection,
+} from "../../../lib/night-packs";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -45,6 +49,7 @@ export async function POST(request: Request) {
       mood?: string;
       modePool?: unknown;
       playStyle?: string;
+      nightPack?: NightPackSelection;
       customPackName?: string;
       customCards?: unknown;
     };
@@ -66,6 +71,9 @@ export async function POST(request: Request) {
     }
     const playStyle =
       payload.playStyle === "rekabetci" ? "rekabetci" : "sakin";
+    const nightPack = isNightPackSelection(payload.nightPack)
+      ? payload.nightPack
+      : "surpriz";
     const customPackName =
       payload.customPackName?.trim().slice(0, 40) ||
       "Bizim Gizli Paketimiz";
@@ -96,8 +104,8 @@ export async function POST(request: Request) {
       db
         .prepare(
           `INSERT INTO rooms
-            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool, play_style, custom_pack_name)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, code, host_player_id, final_message, final_goal, game_mood, mode_pool, play_style, night_pack, custom_pack_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           roomId,
@@ -108,6 +116,7 @@ export async function POST(request: Request) {
           mood,
           JSON.stringify(modePool),
           playStyle,
+          nightPack,
           customPackName,
         ),
       db

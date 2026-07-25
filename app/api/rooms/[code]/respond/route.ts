@@ -9,6 +9,7 @@ import {
   parseMemoryAnswer,
   wordChainLetter,
 } from "../../../../../lib/mini-games";
+import { timedLimitMs } from "../../../../../lib/jokers";
 
 export async function POST(
   request: Request,
@@ -69,6 +70,30 @@ export async function POST(
       );
     }
 
+    const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
+    const extraTimeUse = await db
+      .prepare(
+        `SELECT id FROM joker_uses
+         WHERE room_id = ?
+           AND player_id = ?
+           AND game_start_round = ?
+           AND joker_type = 'extra_time'
+           AND round_id = ?`,
+      )
+      .bind(
+        room.id,
+        payload.playerId,
+        gameStartRound,
+        payload.roundId,
+      )
+      .first<{ id: number }>();
+    const quickLimit =
+      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 5_000;
+    const wordChainLimit =
+      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 10_000;
+    const memoryLimit =
+      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 60_000;
+
     const roundOptions = parseOptions(activeRound.options_json);
     const timedOut =
       (activeRound.type === "bes_saniye" ||
@@ -88,7 +113,7 @@ export async function POST(
     if (
       activeRound.type === "bes_saniye" &&
       !timedOut &&
-      (elapsedMs === null || elapsedMs > 5000)
+      (elapsedMs === null || elapsedMs > quickLimit)
     ) {
       return Response.json(
         { error: "Hızlı tur süresi geçerli değil." },
@@ -100,7 +125,7 @@ export async function POST(
       if (
         !timedOut &&
         (elapsedMs === null ||
-          elapsedMs > 10_000 ||
+          elapsedMs > wordChainLimit ||
           !isValidWordChainAnswer(seed, rawAnswer))
       ) {
         const letter = wordChainLetter(seed).toLocaleUpperCase("tr-TR");
@@ -117,7 +142,7 @@ export async function POST(
     if (
       activeRound.type === "hafiza" &&
       (elapsedMs === null ||
-        elapsedMs > 60_000 ||
+        elapsedMs > memoryLimit ||
         parseMemoryAnswer(rawAnswer) === null)
     ) {
       return Response.json(
@@ -213,11 +238,11 @@ export async function POST(
     const storedElapsedMs =
       activeRound.type === "bes_saniye"
         ? timedOut
-          ? 5000
+          ? quickLimit
           : elapsedMs
         : activeRound.type === "kelime_zinciri"
           ? timedOut
-            ? 10_000
+            ? wordChainLimit
             : elapsedMs
           : activeRound.type === "hafiza"
             ? elapsedMs

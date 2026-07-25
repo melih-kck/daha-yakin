@@ -143,6 +143,54 @@ test("ships the synchronized word-chain and memory games", async () => {
   assert.match(respondRoute, /parseMemoryAnswer/);
 });
 
+test("ships ready-made night packs and synchronized match jokers", async () => {
+  const [nightPacks, jokers, page, store, jokerRoute, migration] =
+    await Promise.all([
+      readFile(new URL("../lib/night-packs.ts", import.meta.url), "utf8"),
+      readFile(new URL("../lib/jokers.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../db/room-store.ts", import.meta.url), "utf8"),
+      readFile(
+        new URL("../app/api/rooms/[code]/joker/route.ts", import.meta.url),
+        "utf8",
+      ),
+      readFile(
+        new URL("../drizzle/0007_condemned_talkback.sql", import.meta.url),
+        "utf8",
+      ),
+    ]);
+
+  for (const packId of [
+    "mini",
+    "romantik",
+    "kahkaha",
+    "arena",
+    "derin",
+    "surpriz",
+  ]) {
+    assert.match(nightPacks, new RegExp(`id: "${packId}"`));
+  }
+  for (const jokerType of [
+    "double_points",
+    "answer_guess",
+    "extra_time",
+    "change_game",
+    "rematch",
+  ]) {
+    assert.match(jokers, new RegExp(`"${jokerType}"`));
+  }
+  assert.match(jokerRoute, /isJokerType/);
+  assert.match(jokerRoute, /INSERT INTO joker_uses/);
+  assert.match(page, /Hazır Gece Paketleri/);
+  assert.match(page, /function JokerTray/);
+  assert.match(page, /function RematchJoker/);
+  assert.match(store, /CREATE TABLE IF NOT EXISTS joker_uses/);
+  assert.match(store, /pendingRematch/);
+  assert.match(migration, /CREATE TABLE `joker_uses`/);
+  assert.match(migration, /ADD `night_pack`/);
+  assert.match(migration, /ADD `pending_rematch_mode`/);
+});
+
 test("ends each game at the goal and gives mode control to the host", async () => {
   const [page, store, roundRoute, newGameRoute, migration] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -311,6 +359,44 @@ test("scores every competitive round with consistent rules", async () => {
     calculateMatchAwards(players, miniGames).map((award) => award.title),
     ["Kelime Ustası", "Hafıza Şampiyonu"],
   );
+
+  const jokerRows = [
+    row(40, 40, "sohbet", "p1", "Bir cevap"),
+    row(40, 41, "sohbet", "p2", "Başka cevap"),
+    row(41, 42, "uyum", "p1", "A", { input_type: "choice" }),
+    row(41, 43, "uyum", "p2", "B", { input_type: "choice" }),
+    row(42, 44, "bes_saniye", "p1", "A", {
+      input_type: "choice",
+      elapsed_ms: 8_000,
+    }),
+    row(42, 45, "bes_saniye", "p2", "Süre doldu", {
+      input_type: "choice",
+      elapsed_ms: 5_000,
+    }),
+  ];
+  const jokerScores = calculateScores(players, jokerRows, [
+    {
+      player_id: "p1",
+      joker_type: "double_points",
+      round_id: 40,
+      payload_json: "{}",
+    },
+    {
+      player_id: "p1",
+      joker_type: "answer_guess",
+      round_id: 41,
+      payload_json: '{"prediction":"B"}',
+    },
+    {
+      player_id: "p1",
+      joker_type: "extra_time",
+      round_id: 42,
+      payload_json: "{}",
+    },
+  ]);
+  assert.deepEqual(jokerScores.byRound.get(40), { p1: 2, p2: 1 });
+  assert.deepEqual(jokerScores.byRound.get(41), { p1: 2 });
+  assert.deepEqual(jokerScores.byRound.get(42), { p1: 2 });
 });
 
 test("validates Turkish word chains and memory results", async () => {

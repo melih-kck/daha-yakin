@@ -10,6 +10,12 @@ import {
   type ScoringResponse,
 } from "../lib/scoring";
 import {
+  JOKER_TYPES,
+  type JokerType,
+  type ScoringJokerUse,
+} from "../lib/jokers";
+import { nightPackName } from "../lib/night-packs";
+import {
   formatMemoryAnswer,
   normalizeTurkishWord,
 } from "../lib/mini-games";
@@ -26,9 +32,12 @@ type RoomRow = {
   game_mood: string;
   mode_pool: string;
   play_style: string;
+  night_pack: string;
   custom_pack_name: string;
   game_start_round: number;
   current_round_id: number | null;
+  pending_rematch_mode: string | null;
+  pending_rematch_requested_by: string | null;
 };
 
 type PlayerRow = {
@@ -84,9 +93,12 @@ export async function ensureSchema() {
       game_mood TEXT NOT NULL DEFAULT 'karisik',
       mode_pool TEXT NOT NULL DEFAULT '${DEFAULT_MODE_POOL_JSON}',
       play_style TEXT NOT NULL DEFAULT 'sakin',
+      night_pack TEXT NOT NULL DEFAULT 'surpriz',
       custom_pack_name TEXT NOT NULL DEFAULT 'Bizim Gizli Paketimiz',
       game_start_round INTEGER NOT NULL DEFAULT 1,
       current_round_id INTEGER,
+      pending_rematch_mode TEXT,
+      pending_rematch_requested_by TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
@@ -130,6 +142,17 @@ export async function ensureSchema() {
       prompt TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS joker_uses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+      room_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      game_start_round INTEGER NOT NULL,
+      joker_type TEXT NOT NULL,
+      round_id INTEGER,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(room_id, player_id, game_start_round, joker_type)
+    )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS players_room_idx ON players(room_id)",
     ),
@@ -139,6 +162,9 @@ export async function ensureSchema() {
     ),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS custom_cards_room_idx ON custom_cards(room_id)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS joker_uses_room_match_idx ON joker_uses(room_id, game_start_round)",
     ),
   ]);
 
@@ -174,6 +200,13 @@ export async function ensureSchema() {
       )
       .run();
   }
+  if (!roomColumns.results.some((column) => column.name === "night_pack")) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN night_pack TEXT NOT NULL DEFAULT 'surpriz'",
+      )
+      .run();
+  }
   if (!roomColumns.results.some((column) => column.name === "custom_pack_name")) {
     await db
       .prepare(
@@ -185,6 +218,26 @@ export async function ensureSchema() {
     await db
       .prepare(
         "ALTER TABLE rooms ADD COLUMN game_start_round INTEGER NOT NULL DEFAULT 1",
+      )
+      .run();
+  }
+  if (
+    !roomColumns.results.some(
+      (column) => column.name === "pending_rematch_mode",
+    )
+  ) {
+    await db
+      .prepare("ALTER TABLE rooms ADD COLUMN pending_rematch_mode TEXT")
+      .run();
+  }
+  if (
+    !roomColumns.results.some(
+      (column) => column.name === "pending_rematch_requested_by",
+    )
+  ) {
+    await db
+      .prepare(
+        "ALTER TABLE rooms ADD COLUMN pending_rematch_requested_by TEXT",
       )
       .run();
   }
@@ -324,9 +377,24 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         .bind(room.id, gameStartRound)
         .all<ScoringResponse>()
     : { results: [] as ScoringResponse[] };
-  const scoring = calculateScores(players, scoreRows.results);
+  const jokerRows = competitive
+    ? await db
+        .prepare(
+          `SELECT player_id, joker_type, round_id, payload_json
+           FROM joker_uses
+           WHERE room_id = ? AND game_start_round = ?
+           ORDER BY id ASC`,
+        )
+        .bind(room.id, gameStartRound)
+        .all<ScoringJokerUse>()
+    : { results: [] as ScoringJokerUse[] };
+  const scoring = calculateScores(
+    players,
+    scoreRows.results,
+    jokerRows.results,
+  );
   const matchAwards = competitive
-    ? calculateMatchAwards(players, scoreRows.results)
+    ? calculateMatchAwards(players, scoreRows.results, jokerRows.results)
     : [];
   let activeRound: RoundRow | null = null;
   let answerRows: ResponseRow[] = [];
@@ -357,6 +425,39 @@ export async function getRoomState(code: string, viewerId?: string | null) {
     ? players.find((player) => player.id === activeRound?.target_player_id)
     : null;
   const viewer = players.find((player) => player.id === viewerId);
+  const viewerJokerUses = jokerRows.results.filter(
+    (jokerUse) => jokerUse.player_id === viewerId,
+  );
+  const usedJokers = Array.from(
+    new Set(
+      viewerJokerUses
+        .map((jokerUse) => jokerUse.joker_type)
+        .filter((jokerType): jokerType is JokerType =>
+          JOKER_TYPES.includes(jokerType as JokerType),
+        ),
+    ),
+  );
+  const activeJokers = activeRound
+    ? viewerJokerUses
+        .filter((jokerUse) => jokerUse.round_id === activeRound?.id)
+        .map((jokerUse) => jokerUse.joker_type)
+        .filter((jokerType): jokerType is JokerType =>
+          JOKER_TYPES.includes(jokerType as JokerType),
+        )
+    : [];
+  const predictionUse = activeRound
+    ? viewerJokerUses.find(
+        (jokerUse) =>
+          jokerUse.round_id === activeRound?.id &&
+          jokerUse.joker_type === "answer_guess",
+      )
+    : null;
+  const predictionChoice = predictionUse
+    ? parseJokerPayload(predictionUse.payload_json).prediction
+    : null;
+  const partnerResponse = answerRows.find(
+    (response) => response.player_id !== viewerId,
+  );
   const rawOptions = activeRound
     ? parseOptions(activeRound.options_json)
     : [];
@@ -552,6 +653,10 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       mood: room.game_mood ?? "karisik",
       modePool,
       playStyle: competitive ? "rekabetci" : "sakin",
+      nightPack: {
+        id: room.night_pack ?? "surpriz",
+        name: nightPackName(room.night_pack),
+      },
       resumeToken:
         players.find((player) => player.id === viewerId)?.resume_token ?? null,
       customPack: {
@@ -580,6 +685,35 @@ export async function getRoomState(code: string, viewerId?: string | null) {
       score: scoring.scores.get(player.id) ?? 0,
     })),
     matchAwards,
+    jokers: {
+      enabled: competitive,
+      available: JOKER_TYPES.filter(
+        (jokerType) => !usedJokers.includes(jokerType),
+      ),
+      used: usedJokers,
+      active: activeJokers,
+      prediction: predictionChoice
+        ? {
+            choice: predictionChoice,
+            correct: revealed
+              ? normalizeAnswer(predictionChoice) ===
+                normalizeAnswer(partnerResponse?.answer ?? "")
+              : null,
+          }
+        : null,
+      pendingRematch:
+        room.pending_rematch_mode && room.pending_rematch_requested_by
+          ? {
+              mode: room.pending_rematch_mode,
+              requestedByPlayerId: room.pending_rematch_requested_by,
+              requestedByPlayerName:
+                players.find(
+                  (player) =>
+                    player.id === room.pending_rematch_requested_by,
+                )?.name ?? "Partnerin",
+            }
+          : null,
+    },
     players: players.map((player) => ({
       id: player.id,
       name: player.name,
@@ -596,6 +730,7 @@ export async function getRoomState(code: string, viewerId?: string | null) {
           options: roundOptions,
           targetPlayerId: activeRound.target_player_id,
           targetPlayerName: targetPlayer?.name ?? null,
+          responseCount: answerRows.length,
           hasResponded: answerRows.some(
             (response) => response.player_id === viewerId,
           ),
@@ -616,6 +751,18 @@ export async function getRoomState(code: string, viewerId?: string | null) {
         }
       : null,
   };
+}
+
+function parseJokerPayload(value: string) {
+  try {
+    const parsed = JSON.parse(value) as { prediction?: unknown };
+    return {
+      prediction:
+        typeof parsed.prediction === "string" ? parsed.prediction : null,
+    };
+  } catch {
+    return { prediction: null };
+  }
 }
 
 function parseModePool(value: string | null | undefined): GameMode[] {

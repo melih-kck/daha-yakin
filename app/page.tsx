@@ -10,6 +10,15 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  JOKER_DEFINITIONS,
+  timedLimitMs,
+  type JokerType,
+} from "../lib/jokers";
+import {
+  NIGHT_PACKS,
+  type NightPackSelection,
+} from "../lib/night-packs";
 
 type Player = {
   id: string;
@@ -44,6 +53,7 @@ type ActiveRound = {
   options: string[];
   targetPlayerId: string | null;
   targetPlayerName: string | null;
+  responseCount: number;
   hasResponded: boolean;
   revealed: boolean;
   answers: Answer[];
@@ -95,6 +105,10 @@ type RoomState = {
     mood: GameMood;
     modePool: GameMode[];
     playStyle: PlayStyle;
+    nightPack: {
+      id: NightPackSelection;
+      name: string;
+    };
     resumeToken: string | null;
     customPack: {
       name: string;
@@ -122,6 +136,21 @@ type RoomState = {
     playerIds: string[];
     detail: string;
   }>;
+  jokers: {
+    enabled: boolean;
+    available: JokerType[];
+    used: JokerType[];
+    active: JokerType[];
+    prediction: {
+      choice: string;
+      correct: boolean | null;
+    } | null;
+    pendingRematch: {
+      mode: GameMode;
+      requestedByPlayerId: string;
+      requestedByPlayerName: string;
+    } | null;
+  };
   players: Player[];
   round: ActiveRound | null;
 };
@@ -397,6 +426,8 @@ export default function Home() {
   const [name, setName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [roundGoal, setRoundGoal] = useState(8);
+  const [selectedNightPack, setSelectedNightPack] =
+    useState<NightPackSelection>("surpriz");
   const [gameMood, setGameMood] = useState<GameMood>("karisik");
   const [playStyle, setPlayStyle] = useState<PlayStyle>("sakin");
   const [selectedModes, setSelectedModes] = useState<GameMode[]>(
@@ -427,7 +458,10 @@ export default function Home() {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [quickSeconds, setQuickSeconds] = useState(5);
   const quickStartedAt = useRef(0);
+  const quickStartedRound = useRef<number | null>(null);
   const quickSubmittedRound = useRef<number | null>(null);
+  const hasRoundExtraTime =
+    roomState?.jokers.active.includes("extra_time") ?? false;
 
   useEffect(() => {
     const stored = safeReadSession();
@@ -506,16 +540,21 @@ export default function Home() {
       return;
     }
 
-    quickStartedAt.current = Date.now();
+    if (quickStartedRound.current !== currentRound.id) {
+      quickStartedRound.current = currentRound.id;
+      quickStartedAt.current = Date.now();
+    }
     quickSubmittedRound.current = null;
-    setQuickSeconds(5);
+    const limitMs =
+      timedLimitMs(currentRound.type, hasRoundExtraTime) ?? 5_000;
+    setQuickSeconds(Math.ceil(limitMs / 1000));
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - quickStartedAt.current;
-      const remaining = Math.max(0, 5 - Math.floor(elapsed / 1000));
+      const remaining = Math.max(0, Math.ceil((limitMs - elapsed) / 1000));
       setQuickSeconds(remaining);
-      if (elapsed >= 5000) {
+      if (elapsed >= limitMs) {
         window.clearInterval(timer);
-        void submitAnswer("Süre doldu", 5000);
+        void submitAnswer("Süre doldu", limitMs);
       }
     }, 200);
     return () => window.clearInterval(timer);
@@ -526,6 +565,7 @@ export default function Home() {
     roomState?.round?.id,
     roomState?.round?.revealed,
     roomState?.round?.type,
+    hasRoundExtraTime,
   ]);
 
   function persistSession(next: Session) {
@@ -552,6 +592,7 @@ export default function Home() {
           mood: gameMood,
           modePool: selectedModes,
           playStyle,
+          nightPack: selectedNightPack,
           customPackName: customPackName.trim(),
           customCards: customCards.map(({ kind, prompt }) => ({
             kind,
@@ -628,9 +669,26 @@ export default function Home() {
   }
 
   function chooseMood(mood: GameMood) {
+    setSelectedNightPack("ozel");
     setGameMood(mood);
     setSelectedModes([
       ...MOOD_MODE_DEFAULTS[mood],
+      ...(customCards.length ? (["ozel"] as GameMode[]) : []),
+    ]);
+    setError("");
+  }
+
+  function applyNightPack(nightPackId: NightPackSelection) {
+    const nightPack = NIGHT_PACKS.find(
+      (candidate) => candidate.id === nightPackId,
+    );
+    if (!nightPack) return;
+    setSelectedNightPack(nightPack.id);
+    setRoundGoal(nightPack.goal);
+    setGameMood(nightPack.mood);
+    setPlayStyle(nightPack.playStyle);
+    setSelectedModes([
+      ...nightPack.modes,
       ...(customCards.length ? (["ozel"] as GameMode[]) : []),
     ]);
     setError("");
@@ -657,11 +715,13 @@ export default function Home() {
     if (!selectedModes.includes("ozel")) {
       setSelectedModes((modes) => [...modes, "ozel"]);
     }
+    setSelectedNightPack("ozel");
     setCustomCardPrompt("");
     setError("");
   }
 
   function removeDraftCustomCard(id: string) {
+    setSelectedNightPack("ozel");
     setCustomCards((cards) => {
       const next = cards.filter((card) => card.id !== id);
       if (!next.length) {
@@ -678,6 +738,7 @@ export default function Home() {
       setError("Oyun havuzunda en az bir oyun kalmalı.");
       return;
     }
+    setSelectedNightPack("ozel");
     setError("");
     setSelectedModes(
       selectedModes.includes(mode)
@@ -738,6 +799,44 @@ export default function Home() {
     }
   }
 
+  async function activateJoker(
+    jokerType: JokerType,
+    prediction?: string,
+  ) {
+    if (!session || !roomState?.jokers.enabled) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/joker`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          jokerType,
+          prediction,
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Joker kullanılamadı.");
+      }
+      setNotice(
+        jokerType === "change_game"
+          ? "Tur kapatıldı; oda sahibi yeni oyunu seçebilir."
+          : jokerType === "rematch"
+            ? "Rövanş isteğin oda sahibine gönderildi."
+            : "Joker bu tur için etkinleştirildi.",
+      );
+      await loadRoom();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Joker kullanılamadı.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitAnswer(value?: string, elapsedMs?: number) {
     if (!session || !roomState?.round) return;
     const activeRound = roomState.round;
@@ -747,19 +846,29 @@ export default function Home() {
       if (quickSubmittedRound.current === activeRound.id) return;
       quickSubmittedRound.current = activeRound.id;
     }
+    const activeLimit = timedLimitMs(
+      activeRound.type,
+      roomState.jokers.active.includes("extra_time"),
+    );
     const answerElapsed =
       activeRound.type === "bes_saniye"
         ? Math.min(
-            5000,
+            activeLimit ?? 5_000,
             Math.max(
               0,
               elapsedMs ?? Date.now() - quickStartedAt.current,
             ),
           )
         : activeRound.type === "kelime_zinciri"
-          ? Math.min(10_000, Math.max(0, elapsedMs ?? 10_000))
+          ? Math.min(
+              activeLimit ?? 10_000,
+              Math.max(0, elapsedMs ?? activeLimit ?? 10_000),
+            )
           : activeRound.type === "hafiza"
-            ? Math.min(60_000, Math.max(0, elapsedMs ?? 60_000))
+            ? Math.min(
+                activeLimit ?? 60_000,
+                Math.max(0, elapsedMs ?? activeLimit ?? 60_000),
+              )
             : undefined;
     setBusy(true);
     setError("");
@@ -972,6 +1081,44 @@ export default function Home() {
                   autoComplete="name"
                 />
               </label>
+              <fieldset className="night-pack-selector">
+                <legend>Hazır Gece Paketleri</legend>
+                <div className="night-pack-grid" role="group" aria-label="Hazır gece paketi">
+                  {NIGHT_PACKS.map((nightPack) => (
+                    <button
+                      type="button"
+                      key={nightPack.id}
+                      className={
+                        selectedNightPack === nightPack.id ? "selected" : ""
+                      }
+                      aria-pressed={selectedNightPack === nightPack.id}
+                      onClick={() => applyNightPack(nightPack.id)}
+                    >
+                      <i>{nightPack.icon}</i>
+                      <span>
+                        <strong>{nightPack.name}</strong>
+                        <small>{nightPack.tagline}</small>
+                        <em>
+                          {nightPack.goal} tur ·{" "}
+                          {nightPack.playStyle === "rekabetci"
+                            ? "rekabetçi"
+                            : "birlikte"}
+                        </em>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p>
+                  Bir paket seç; oyunlar, tur sayısı ve oyun biçimi otomatik
+                  hazırlansın. Aşağıdaki ayarları değiştirirsen gece
+                  kişiselleştirilir.
+                </p>
+                {selectedNightPack === "ozel" && (
+                  <span className="customized-pack-note">
+                    ✦ Kişiselleştirilmiş gece ayarları
+                  </span>
+                )}
+              </fieldset>
               <fieldset className="play-style-selector">
                 <legend>Nasıl oynayalım?</legend>
                 <div role="group" aria-label="Oyun biçimi">
@@ -979,7 +1126,10 @@ export default function Home() {
                     type="button"
                     className={playStyle === "sakin" ? "selected" : ""}
                     aria-pressed={playStyle === "sakin"}
-                    onClick={() => setPlayStyle("sakin")}
+                    onClick={() => {
+                      setPlayStyle("sakin");
+                      setSelectedNightPack("ozel");
+                    }}
                   >
                     <i>♥</i>
                     <span>
@@ -991,7 +1141,10 @@ export default function Home() {
                     type="button"
                     className={playStyle === "rekabetci" ? "selected" : ""}
                     aria-pressed={playStyle === "rekabetci"}
-                    onClick={() => setPlayStyle("rekabetci")}
+                    onClick={() => {
+                      setPlayStyle("rekabetci");
+                      setSelectedNightPack("ozel");
+                    }}
                   >
                     <i>⚑</i>
                     <span>
@@ -1114,6 +1267,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => {
+                      setSelectedNightPack("ozel");
                       setSelectedModes([
                         ...BUILT_IN_MODES.map((mode) => mode.id),
                         ...(customCards.length
@@ -1172,7 +1326,10 @@ export default function Home() {
                       key={option.value}
                       className={roundGoal === option.value ? "selected" : ""}
                       aria-pressed={roundGoal === option.value}
-                      onClick={() => setRoundGoal(option.value)}
+                      onClick={() => {
+                        setRoundGoal(option.value);
+                        setSelectedNightPack("ozel");
+                      }}
                     >
                       <strong>{option.value}</strong>
                       <span>{option.label}</span>
@@ -1537,6 +1694,15 @@ export default function Home() {
                 BU GÖREV YALNIZCA SENİN EKRANINDA
               </p>
             )}
+            {roomState.jokers.enabled && (
+              <JokerTray
+                round={round}
+                jokers={roomState.jokers}
+                isHost={isHost}
+                busy={busy}
+                onUse={activateJoker}
+              />
+            )}
             {round.type === "bes_saniye" && (
               <div
                 className={`quick-countdown ${quickSeconds <= 2 ? "urgent" : ""}`}
@@ -1563,6 +1729,12 @@ export default function Home() {
               <WordChainDuel
                 key={round.id}
                 seed={round.options[0] ?? ""}
+                limitMs={
+                  timedLimitMs(
+                    round.type,
+                    roomState.jokers.active.includes("extra_time"),
+                  ) ?? 10_000
+                }
                 disabled={busy}
                 onSubmit={(word, elapsedMs) =>
                   void submitAnswer(word, elapsedMs)
@@ -1572,6 +1744,12 @@ export default function Home() {
               <MemoryGame
                 key={round.id}
                 cards={round.options}
+                limitMs={
+                  timedLimitMs(
+                    round.type,
+                    roomState.jokers.active.includes("extra_time"),
+                  ) ?? 60_000
+                }
                 disabled={busy}
                 onComplete={(moves, elapsedMs) =>
                   void submitAnswer(JSON.stringify({ moves }), elapsedMs)
@@ -1868,6 +2046,23 @@ export default function Home() {
               pointsAwarded={round.pointsAwarded}
             />
           )}
+          {roomState.jokers.prediction && (
+            <div
+              className={`joker-prediction-result ${
+                roomState.jokers.prediction.correct ? "correct" : "missed"
+              }`}
+            >
+              <span>{roomState.jokers.prediction.correct ? "✓" : "?"}</span>
+              <div>
+                <strong>
+                  {roomState.jokers.prediction.correct
+                    ? "Partnerinin cevabını bildin: +2 puan"
+                    : "Bu kez joker tahmini tutmadı."}
+                </strong>
+                <p>Tahminin: {roomState.jokers.prediction.choice}</p>
+              </div>
+            </div>
+          )}
           {round.type === "uyum" && (
             <div
               className={`compatibility-result ${round.matched ? "matched" : "different"}`}
@@ -1905,6 +2100,16 @@ export default function Home() {
             </b>{" "}
             kaldı.
           </p>
+          {roomState.jokers.enabled && (
+            <RematchJoker
+              pending={roomState.jokers.pendingRematch}
+              available={roomState.jokers.available.includes("rematch")}
+              isHost={isHost}
+              busy={busy}
+              onRequest={() => void activateJoker("rematch")}
+              onStart={(mode) => void startRound(mode)}
+            />
+          )}
           {isHost ? (
             <>
               <button
@@ -1967,6 +2172,10 @@ export default function Home() {
             </div>
           </div>
           <div className="play-summary">
+            <span>
+              <i>✦</i>
+              <b>{roomState.room.nightPack.name}</b>
+            </span>
             <span>
               <i>{activeMood.icon}</i>
               <b>{activeMood.name} havası</b>
@@ -2184,15 +2393,17 @@ function getRevealCopy(round: ActiveRound) {
 
 function WordChainDuel({
   seed,
+  limitMs,
   disabled,
   onSubmit,
 }: {
   seed: string;
+  limitMs: number;
   disabled: boolean;
   onSubmit: (word: string, elapsedMs: number) => void;
 }) {
   const [word, setWord] = useState("");
-  const [seconds, setSeconds] = useState(10);
+  const [seconds, setSeconds] = useState(Math.ceil(limitMs / 1000));
   const [locked, setLocked] = useState(false);
   const startedAt = useRef(0);
   const submitted = useRef(false);
@@ -2214,22 +2425,29 @@ function WordChainDuel({
   }, [onSubmit]);
 
   useEffect(() => {
-    startedAt.current = window.performance.now();
-    submitted.current = false;
-    setLocked(false);
-    setSeconds(10);
+    if (!startedAt.current) {
+      startedAt.current = window.performance.now();
+      submitted.current = false;
+      setLocked(false);
+    }
+    const initialElapsed = window.performance.now() - startedAt.current;
+    setSeconds(
+      Math.max(0, Math.ceil((limitMs - initialElapsed) / 1000)),
+    );
     const timer = window.setInterval(() => {
       const elapsed = window.performance.now() - startedAt.current;
-      setSeconds(Math.max(0, 10 - Math.floor(elapsed / 1000)));
-      if (elapsed >= 10_000 && !submitted.current) {
+      setSeconds(
+        Math.max(0, Math.ceil((limitMs - elapsed) / 1000)),
+      );
+      if (elapsed >= limitMs && !submitted.current) {
         submitted.current = true;
         setLocked(true);
         window.clearInterval(timer);
-        onSubmitRef.current("Süre doldu", 10_000);
+        onSubmitRef.current("Süre doldu", limitMs);
       }
     }, 200);
     return () => window.clearInterval(timer);
-  }, [seed]);
+  }, [seed, limitMs]);
 
   function lockWord() {
     if (!valid || submitted.current) return;
@@ -2237,7 +2455,7 @@ function WordChainDuel({
     setLocked(true);
     onSubmit(
       normalizedWord,
-      Math.min(10_000, window.performance.now() - startedAt.current),
+      Math.min(limitMs, window.performance.now() - startedAt.current),
     );
   }
 
@@ -2287,10 +2505,12 @@ function WordChainDuel({
 
 function MemoryGame({
   cards,
+  limitMs,
   disabled,
   onComplete,
 }: {
   cards: string[];
+  limitMs: number;
   disabled: boolean;
   onComplete: (moves: number, elapsedMs: number) => void;
 }) {
@@ -2309,11 +2529,13 @@ function MemoryGame({
   }, [onComplete]);
 
   useEffect(() => {
-    startedAt.current = window.performance.now();
+    if (!startedAt.current) {
+      startedAt.current = window.performance.now();
+    }
     const timer = window.setInterval(() => {
       setSeconds(
         Math.min(
-          60,
+          Math.ceil(limitMs / 1000),
           Math.floor((window.performance.now() - startedAt.current) / 1000),
         ),
       );
@@ -2322,7 +2544,7 @@ function MemoryGame({
       window.clearInterval(timer);
       if (resolveTimer.current) window.clearTimeout(resolveTimer.current);
     };
-  }, []);
+  }, [limitMs]);
 
   function selectCard(index: number) {
     if (
@@ -2354,7 +2576,7 @@ function MemoryGame({
           onCompleteRef.current(
             nextMoves,
             Math.min(
-              60_000,
+              limitMs,
               window.performance.now() - startedAt.current,
             ),
           );
@@ -2798,6 +3020,158 @@ function CustomPackView({
   );
 }
 
+function JokerTray({
+  round,
+  jokers,
+  isHost,
+  busy,
+  onUse,
+}: {
+  round: ActiveRound;
+  jokers: RoomState["jokers"];
+  isHost: boolean;
+  busy: boolean;
+  onUse: (jokerType: JokerType, prediction?: string) => Promise<void>;
+}) {
+  const [predictionOpen, setPredictionOpen] = useState(false);
+  const timedRound = ["bes_saniye", "kelime_zinciri", "hafiza"].includes(
+    round.type,
+  );
+  const selectableRound =
+    (round.inputType === "choice" || round.inputType === "players") &&
+    round.options.length >= 2;
+  const visibleJokers = JOKER_DEFINITIONS.filter(
+    (joker) => joker.id !== "rematch",
+  );
+
+  function unavailable(jokerType: JokerType) {
+    if (round.hasResponded || busy || !jokers.available.includes(jokerType)) {
+      return true;
+    }
+    if (jokerType === "answer_guess") return !selectableRound;
+    if (jokerType === "extra_time") return !timedRound;
+    if (jokerType === "change_game") {
+      return !isHost || round.responseCount > 0;
+    }
+    return false;
+  }
+
+  return (
+    <section className="joker-tray" aria-label="Maç jokerleri">
+      <div className="joker-heading">
+        <span>JOKERLERİN</span>
+        <small>Her biri maçta bir kez</small>
+      </div>
+      <div className="joker-grid">
+        {visibleJokers.map((joker) => {
+          const active = jokers.active.includes(joker.id);
+          const used = jokers.used.includes(joker.id);
+          return (
+            <button
+              type="button"
+              key={joker.id}
+              className={`${active ? "active" : ""} ${used ? "used" : ""}`}
+              disabled={unavailable(joker.id)}
+              onClick={() => {
+                if (joker.id === "answer_guess") {
+                  setPredictionOpen((open) => !open);
+                } else {
+                  void onUse(joker.id);
+                }
+              }}
+              title={joker.description}
+            >
+              <i>{joker.icon}</i>
+              <span>
+                <b>{joker.name}</b>
+                <small>
+                  {active ? "bu tur etkin" : used ? "kullanıldı" : "hazır"}
+                </small>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {predictionOpen &&
+        jokers.available.includes("answer_guess") &&
+        selectableRound && (
+          <div className="joker-prediction-options">
+            <strong>Partnerin hangisini seçecek?</strong>
+            <div>
+              {round.options.map((option) => (
+                <button
+                  type="button"
+                  key={option}
+                  disabled={busy}
+                  onClick={() => {
+                    setPredictionOpen(false);
+                    void onUse("answer_guess", option);
+                  }}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+    </section>
+  );
+}
+
+function RematchJoker({
+  pending,
+  available,
+  isHost,
+  busy,
+  onRequest,
+  onStart,
+}: {
+  pending: RoomState["jokers"]["pendingRematch"];
+  available: boolean;
+  isHost: boolean;
+  busy: boolean;
+  onRequest: () => void;
+  onStart: (mode: GameMode) => void;
+}) {
+  if (pending) {
+    return (
+      <div className="rematch-panel">
+        <span>⇄</span>
+        <div>
+          <strong>{pending.requestedByPlayerName} rövanş istedi.</strong>
+          <p>Aynı oyun bir tur daha oynanabilir.</p>
+        </div>
+        {isHost ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onStart(pending.mode)}
+          >
+            Rövanşı başlat
+          </button>
+        ) : (
+          <small>Oda sahibinin başlatması bekleniyor.</small>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="rematch-request"
+      disabled={busy || !available}
+      onClick={onRequest}
+    >
+      <span>⇄</span>
+      <div>
+        <b>{available ? "Rövanş iste" : "Rövanş jokeri kullanıldı"}</b>
+        <small>Aynı oyunu bir kez daha sıraya al</small>
+      </div>
+    </button>
+  );
+}
+
 function Scoreboard({
   scores,
 }: {
@@ -2850,6 +3224,10 @@ function Scoreboard({
           <p>
             <b>Katılım:</b> sohbet, anı, emoji, özel soru ve ortak görevleri
             tamamlayan ikiniz de +1 alırsınız.
+          </p>
+          <p>
+            <b>Joker bonusu:</b> çifte puan normal tur puanını ikiye katlar;
+            doğru partner tahmini ayrıca +2 verir.
           </p>
         </div>
       </details>

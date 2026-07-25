@@ -57,6 +57,8 @@ export async function POST(
         `UPDATE rooms
          SET current_round_id = NULL,
              game_start_round = ?,
+             pending_rematch_mode = NULL,
+             pending_rematch_requested_by = NULL,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
       )

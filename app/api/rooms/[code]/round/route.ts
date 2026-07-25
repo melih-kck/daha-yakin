@@ -185,7 +185,12 @@ export async function POST(
     if (!insert?.id) throw new Error("Tur kaydedilemedi.");
     await db
       .prepare(
-        "UPDATE rooms SET current_round_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        `UPDATE rooms
+         SET current_round_id = ?,
+             pending_rematch_mode = NULL,
+             pending_rematch_requested_by = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
       )
       .bind(insert.id, room.id)
       .run();

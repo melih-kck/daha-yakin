@@ -16,11 +16,14 @@ export const rooms = sqliteTable(
         '["uyum","tahmin","sohbet","ani","gorev","hizli","gelecek","emoji"]',
       ),
     playStyle: text("play_style").notNull().default("sakin"),
+    nightPack: text("night_pack").notNull().default("surpriz"),
     customPackName: text("custom_pack_name")
       .notNull()
       .default("Bizim Gizli Paketimiz"),
     gameStartRound: integer("game_start_round").notNull().default(1),
     currentRoundId: integer("current_round_id"),
+    pendingRematchMode: text("pending_rematch_mode"),
+    pendingRematchRequestedBy: text("pending_rematch_requested_by"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },
@@ -81,6 +84,28 @@ export const responses = sqliteTable(
     uniqueIndex("responses_round_player_unique").on(
       table.roundId,
       table.playerId,
+    ),
+  ],
+);
+
+export const jokerUses = sqliteTable(
+  "joker_uses",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    roomId: text("room_id").notNull(),
+    playerId: text("player_id").notNull(),
+    gameStartRound: integer("game_start_round").notNull(),
+    jokerType: text("joker_type").notNull(),
+    roundId: integer("round_id"),
+    payloadJson: text("payload_json").notNull().default("{}"),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex("joker_uses_match_player_type_unique").on(
+      table.roomId,
+      table.playerId,
+      table.gameStartRound,
+      table.jokerType,
     ),
   ],
 );
