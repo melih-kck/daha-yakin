@@ -1,8 +1,7 @@
 import {
   ensureSchema,
-  findRoom,
   getRawDb,
-  getRoomStateForRoom,
+  type RoomRow,
 } from "../../../../../db/room-store";
 import {
   BUILT_IN_GAME_MODES,
@@ -14,6 +13,23 @@ import {
   type GameCard,
   type GameMode,
 } from "../../../../../lib/game-bank";
+
+type RoundRoomRow = RoomRow & {
+  players_json: string;
+  completed_count: number;
+  current_response_count: number;
+  used_json: string;
+  custom_cards_json: string;
+  last_round_number: number;
+};
+
+type RoundPlayer = {
+  id: string;
+  room_id: string;
+  name: string;
+  slot: number;
+  resume_token: string | null;
+};
 
 export async function POST(
   request: Request,
@@ -27,7 +43,79 @@ export async function POST(
       playerId?: string;
       mode?: GameMode;
     };
-    const room = await findRoom(code);
+    const db = getRawDb();
+    const room = await db
+      .prepare(
+        `SELECT room.*,
+           COALESCE((
+             SELECT json_group_array(
+               json_object(
+                 'id', player.id,
+                 'room_id', player.room_id,
+                 'name', player.name,
+                 'slot', player.slot,
+                 'resume_token', player.resume_token
+               )
+             )
+             FROM (
+               SELECT id, room_id, name, slot, resume_token
+               FROM players
+               WHERE room_id = room.id
+               ORDER BY slot
+             ) AS player
+           ), '[]') AS players_json,
+           (
+             SELECT COUNT(*)
+             FROM rounds completed_round
+             WHERE completed_round.room_id = room.id
+               AND completed_round.round_number >= room.game_start_round
+               AND (
+                 SELECT COUNT(*)
+                 FROM responses completed_response
+                 WHERE completed_response.round_id = completed_round.id
+               ) >= 2
+           ) AS completed_count,
+           CASE
+             WHEN room.current_round_id IS NULL THEN 2
+             ELSE (
+               SELECT COUNT(*)
+               FROM responses current_response
+               WHERE current_response.round_id = room.current_round_id
+             )
+           END AS current_response_count,
+           COALESCE((
+             SELECT json_group_array(
+               json_object('prompt', used_round.prompt, 'type', used_round.type)
+             )
+             FROM (
+               SELECT prompt, type
+               FROM rounds
+               WHERE room_id = room.id
+                 AND round_number >= room.game_start_round
+               ORDER BY id ASC
+             ) AS used_round
+           ), '[]') AS used_json,
+           COALESCE((
+             SELECT json_group_array(
+               json_object('kind', custom_card.kind, 'prompt', custom_card.prompt)
+             )
+             FROM (
+               SELECT kind, prompt
+               FROM custom_cards
+               WHERE room_id = room.id
+               ORDER BY id ASC
+             ) AS custom_card
+           ), '[]') AS custom_cards_json,
+           (
+             SELECT COALESCE(MAX(all_rounds.round_number), 0)
+             FROM rounds all_rounds
+             WHERE all_rounds.room_id = room.id
+           ) AS last_round_number
+         FROM rooms room
+         WHERE room.code = ?`,
+      )
+      .bind(code)
+      .first<RoundRoomRow>();
     if (!room) {
       return Response.json({ error: "Oda bulunamadı." }, { status: 404 });
     }
@@ -38,54 +126,8 @@ export async function POST(
       );
     }
 
-    const db = getRawDb();
     const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
-    const readResults = await db.batch([
-      db
-        .prepare(
-          "SELECT id, room_id, name, slot, resume_token FROM players WHERE room_id = ? ORDER BY slot",
-        )
-        .bind(room.id),
-      db
-        .prepare(
-          `SELECT COUNT(*) AS count FROM rounds r
-           WHERE r.room_id = ?
-             AND r.round_number >= ?
-             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
-        )
-        .bind(room.id, gameStartRound),
-      room.current_round_id
-        ? db
-            .prepare(
-              "SELECT COUNT(*) AS count FROM responses WHERE round_id = ?",
-            )
-            .bind(room.current_round_id)
-        : db.prepare("SELECT 2 AS count"),
-      db
-        .prepare(
-          `SELECT prompt, type FROM rounds
-           WHERE room_id = ? AND round_number >= ?
-           ORDER BY id ASC`,
-        )
-        .bind(room.id, gameStartRound),
-      db
-        .prepare(
-          "SELECT kind, prompt FROM custom_cards WHERE room_id = ? ORDER BY id ASC",
-        )
-        .bind(room.id),
-      db
-        .prepare(
-          "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
-        )
-        .bind(room.id),
-    ]);
-    const players = (readResults[0]?.results ?? []) as Array<{
-      id: string;
-      room_id: string;
-      name: string;
-      slot: number;
-      resume_token: string | null;
-    }>;
+    const players = parseJsonArray<RoundPlayer>(room.players_json);
     if (
       players.length !== 2 ||
       !players.some((player) => player.id === payload.playerId)
@@ -95,10 +137,7 @@ export async function POST(
         { status: 400 },
       );
     }
-    const completed = readResults[1]?.results?.[0] as
-      | { count: number }
-      | undefined;
-    if (Number(completed?.count ?? 0) >= Number(room.final_goal ?? 8)) {
+    if (Number(room.completed_count ?? 0) >= Number(room.final_goal ?? 8)) {
       return Response.json(
         {
           error:
@@ -109,10 +148,7 @@ export async function POST(
     }
 
     if (room.current_round_id) {
-      const responseCount = readResults[2]?.results?.[0] as
-        | { count: number }
-        | undefined;
-      if (Number(responseCount?.count ?? 0) < 2) {
+      if (Number(room.current_response_count ?? 0) < 2) {
         return Response.json(
           { error: "Önce açık turu birlikte tamamlayın." },
           { status: 409 },
@@ -129,10 +165,10 @@ export async function POST(
       );
     }
     const used = {
-      results: (readResults[3]?.results ?? []) as Array<{
+      results: parseJsonArray<{
         prompt: string;
         type: string;
-      }>,
+      }>(room.used_json),
     };
     const playedModes = used.results
       .map((row) => row.type)
@@ -143,10 +179,10 @@ export async function POST(
     let card: GameCard;
     if (mode === "ozel") {
       const customCards = {
-        results: (readResults[4]?.results ?? []) as Array<{
+        results: parseJsonArray<{
           kind: string;
           prompt: string;
-        }>,
+        }>(room.custom_cards_json),
       };
       if (!customCards.results.length) {
         return Response.json(
@@ -184,10 +220,7 @@ export async function POST(
       card.inputType === "players"
         ? playerChoiceOptions(players)
         : card.options ?? [];
-    const lastRound = readResults[5]?.results?.[0] as
-      | { number: number }
-      | undefined;
-    const roundNumber = Number(lastRound?.number ?? 0) + 1;
+    const roundNumber = Number(room.last_round_number ?? 0) + 1;
     const targetPlayer =
       mode === "tahmin" ||
       mode === "quiz" ||
@@ -232,16 +265,20 @@ export async function POST(
       | undefined;
 
     if (!insert?.id) throw new Error("Tur kaydedilemedi.");
-    const state = await getRoomStateForRoom(
-      {
-        ...room,
-        current_round_id: insert.id,
-        pending_rematch_mode: null,
-        pending_rematch_requested_by: null,
-      },
-      payload.playerId,
+    const round = buildUnansweredRound({
+      id: insert.id,
+      roundNumber,
+      gameStartRound,
+      card,
+      options,
+      targetPlayer,
+      players,
+      viewerId: payload.playerId,
+    });
+    return Response.json(
+      { roundId: insert.id, round },
+      { status: 201 },
     );
-    return Response.json({ roundId: insert.id, state }, { status: 201 });
   } catch (error) {
     return Response.json(
       {
@@ -252,6 +289,106 @@ export async function POST(
       },
       { status: 500 },
     );
+  }
+}
+
+function buildUnansweredRound({
+  id,
+  roundNumber,
+  gameStartRound,
+  card,
+  options,
+  targetPlayer,
+  players,
+  viewerId,
+}: {
+  id: number;
+  roundNumber: number;
+  gameStartRound: number;
+  card: GameCard;
+  options: string[];
+  targetPlayer: RoundPlayer | null;
+  players: RoundPlayer[];
+  viewerId?: string;
+}) {
+  let prompt = card.prompt;
+  let inputType: string = card.inputType;
+  let visibleOptions = options;
+  let solution: string | null = null;
+  let forbiddenWords: string[] = [];
+
+  if (card.type === "ciz_tahmin") {
+    solution = options[0] ?? null;
+    visibleOptions = [];
+    if (viewerId === targetPlayer?.id) {
+      inputType = "drawing";
+      prompt = solution
+        ? `“${solution}” kelimesini çiz. Harf veya sayı kullanma.`
+        : "Gizli kelimeyi çiz.";
+    } else {
+      inputType = "waiting";
+      prompt = `${targetPlayer?.name ?? "Partnerin"} gizli kelimeyi çiziyor.`;
+      solution = null;
+    }
+  } else if (card.type === "yasak_kelime") {
+    visibleOptions = [];
+    if (viewerId === targetPlayer?.id) {
+      inputType = "taboo";
+      prompt =
+        "Hedef kelimeyi aşağıdaki yasak sözcükleri kullanmadan anlat.";
+      solution = options[0] ?? null;
+      forbiddenWords = options.slice(1);
+    } else {
+      inputType = "guess";
+      prompt = `${targetPlayer?.name ?? "Partnerin"} kelimeyi anlatıyor. Tahminini yaz.`;
+    }
+  } else if (card.type === "siralama") {
+    inputType = "ranking";
+  } else if (card.type === "gizli_gorev") {
+    inputType = "done";
+    visibleOptions = [];
+    const viewer = players.find((player) => player.id === viewerId);
+    const taskIndex = Math.max(0, (viewer?.slot ?? 1) - 1);
+    prompt =
+      options[taskIndex] ??
+      "Sana özel görevi tamamla; partnerinin görevi şimdilik gizli.";
+  } else if (card.type === "kelime_zinciri") {
+    inputType = "word_chain";
+  } else if (card.type === "hafiza") {
+    inputType = "memory";
+  }
+
+  return {
+    id,
+    number: Math.max(1, roundNumber - gameStartRound + 1),
+    type: card.type,
+    title: card.title,
+    prompt,
+    inputType,
+    options: visibleOptions,
+    targetPlayerId: targetPlayer?.id ?? null,
+    targetPlayerName: targetPlayer?.name ?? null,
+    responseCount: 0,
+    hasResponded: false,
+    revealed: false,
+    answers: [],
+    matched: null,
+    solution,
+    forbiddenWords,
+    drawingData: null,
+    rankings: [],
+    rankingSimilarity: null,
+    secretTasks: [],
+    pointsAwarded: {},
+  };
+}
+
+function parseJsonArray<T>(value: string): T[] {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
   }
 }
 

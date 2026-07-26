@@ -931,11 +931,27 @@ export default function Home() {
       const data = (await response.json()) as {
         error?: string;
         state?: RoomState;
+        round?: ActiveRound;
       };
       if (!response.ok) throw new Error(data.error || "Yeni tur açılamadı.");
       if (data.state) {
         acceptRoomState(
           data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else if (data.round) {
+        acceptRoomState(
+          {
+            ...roomState,
+            jokers: {
+              ...roomState.jokers,
+              active: [],
+              prediction: null,
+              pendingRematch: null,
+            },
+            round: data.round,
+          },
           ++roomRequestSequence.current,
           session,
         );
@@ -1110,8 +1126,6 @@ export default function Home() {
           ++roomRequestSequence.current,
           session,
         );
-      } else {
-        await loadRoom();
       }
     } catch (caught) {
       if (latestAppliedRoomRequest.current === requestId) {

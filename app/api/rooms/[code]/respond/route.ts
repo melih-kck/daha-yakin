@@ -1,8 +1,6 @@
 import {
   ensureSchema,
-  findRoom,
   getRawDb,
-  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 import {
   isValidWordChainAnswer,
@@ -10,6 +8,18 @@ import {
   wordChainLetter,
 } from "../../../../../lib/mini-games";
 import { timedLimitMs } from "../../../../../lib/jokers";
+
+type ResponseContext = {
+  room_id: string;
+  current_round_id: number | null;
+  type: string | null;
+  input_type: string | null;
+  target_player_id: string | null;
+  options_json: string | null;
+  is_player: number;
+  has_extra_time: number;
+  existing_answer: string | null;
+};
 
 export async function POST(
   request: Request,
@@ -38,83 +48,88 @@ export async function POST(
       );
     }
 
-    const room = await findRoom(code);
-    if (!room || room.current_round_id !== Number(payload.roundId)) {
+    const db = getRawDb();
+    const context = await db
+      .prepare(
+        `SELECT
+           room.id AS room_id,
+           room.current_round_id,
+           active_round.type,
+           active_round.input_type,
+           active_round.target_player_id,
+           active_round.options_json,
+           EXISTS(
+             SELECT 1
+             FROM players player
+             WHERE player.room_id = room.id AND player.id = ?
+           ) AS is_player,
+           EXISTS(
+             SELECT 1
+             FROM joker_uses joker
+             WHERE joker.room_id = room.id
+               AND joker.player_id = ?
+               AND joker.game_start_round = room.game_start_round
+               AND joker.joker_type = 'extra_time'
+               AND joker.round_id = ?
+           ) AS has_extra_time,
+           existing_response.answer AS existing_answer
+         FROM rooms room
+         LEFT JOIN rounds active_round
+           ON active_round.id = ? AND active_round.room_id = room.id
+         LEFT JOIN responses existing_response
+           ON existing_response.round_id = ? AND existing_response.player_id = ?
+         WHERE room.code = ?`,
+      )
+      .bind(
+        payload.playerId,
+        payload.playerId,
+        payload.roundId,
+        payload.roundId,
+        payload.roundId,
+        payload.playerId,
+        code,
+      )
+      .first<ResponseContext>();
+    if (
+      !context ||
+      context.current_round_id !== Number(payload.roundId)
+    ) {
       return Response.json(
         { error: "Bu tur artık açık değil." },
         { status: 409 },
       );
     }
-    const db = getRawDb();
-    const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
-    const readResults = await db.batch([
-      db
-        .prepare(
-          "SELECT type, input_type, target_player_id, options_json FROM rounds WHERE id = ? AND room_id = ?",
-        )
-        .bind(payload.roundId, room.id),
-      db
-        .prepare(
-          "SELECT id, room_id, name, slot, resume_token FROM players WHERE room_id = ? ORDER BY slot",
-        )
-        .bind(room.id),
-      db
-        .prepare(
-          `SELECT id FROM joker_uses
-           WHERE room_id = ?
-             AND player_id = ?
-             AND game_start_round = ?
-             AND joker_type = 'extra_time'
-             AND round_id = ?`,
-        )
-        .bind(
-          room.id,
-          payload.playerId,
-          gameStartRound,
-          payload.roundId,
-        ),
-      db
-        .prepare(
-          "SELECT answer FROM responses WHERE round_id = ? AND player_id = ?",
-        )
-        .bind(payload.roundId, payload.playerId),
-    ]);
-    const activeRound = readResults[0]?.results?.[0] as
-      | {
-        type: string;
-        input_type: string;
-        target_player_id: string | null;
-        options_json: string;
-      }
-      | undefined;
+    const activeRound =
+      context.type && context.input_type && context.options_json
+        ? {
+            type: context.type,
+            input_type: context.input_type,
+            target_player_id: context.target_player_id,
+            options_json: context.options_json,
+          }
+        : null;
     if (!activeRound) {
       return Response.json(
         { error: "Açık tur bulunamadı." },
         { status: 404 },
       );
     }
-    const players = (readResults[1]?.results ?? []) as Array<{
-      id: string;
-    }>;
-    if (!players.some((player) => player.id === payload.playerId)) {
+    if (!context.is_player) {
       return Response.json(
         { error: "Bu oyuncu odada değil." },
         { status: 403 },
       );
     }
 
-    const extraTimeUse = readResults[2]?.results?.[0] as
-      | { id: number }
-      | undefined;
-    const existing = readResults[3]?.results?.[0] as
-      | { answer: string }
-      | undefined;
+    const existing = context.existing_answer
+      ? { answer: context.existing_answer }
+      : undefined;
     const quickLimit =
-      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 5_000;
+      timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 5_000;
     const wordChainLimit =
-      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 10_000;
+      timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 10_000;
     const memoryLimit =
-      timedLimitMs(activeRound.type, Boolean(extraTimeUse)) ?? 60_000;
+      timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 60_000;
 
     const roundOptions = parseOptions(activeRound.options_json);
     const timedOut =
@@ -272,8 +287,7 @@ export async function POST(
 
     if (existing) {
       if (existing.answer === answer) {
-        const state = await getRoomStateForRoom(room, payload.playerId);
-        return Response.json({ ok: true, locked: true, state });
+        return Response.json({ ok: true, locked: true });
       }
       return Response.json(
         { error: "Cevabın kilitlendi; bu turda değiştirilemez." },
@@ -281,22 +295,16 @@ export async function POST(
       );
     }
 
-    const writeResults = await db.batch([
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO responses (round_id, player_id, answer, elapsed_ms)
-           VALUES (?, ?, ?, ?)`,
-        )
-        .bind(payload.roundId, payload.playerId, answer, storedElapsedMs),
-      db
-        .prepare(
-          "SELECT answer FROM responses WHERE round_id = ? AND player_id = ?",
-        )
-        .bind(payload.roundId, payload.playerId),
-    ]);
-    const locked = writeResults[1]?.results?.[0] as
-      | { answer: string }
-      | undefined;
+    const locked = await db
+      .prepare(
+        `INSERT INTO responses (round_id, player_id, answer, elapsed_ms)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(round_id, player_id) DO UPDATE
+           SET answer = responses.answer
+         RETURNING answer`,
+      )
+      .bind(payload.roundId, payload.playerId, answer, storedElapsedMs)
+      .first<{ answer: string }>();
     if (locked?.answer !== answer) {
       return Response.json(
         { error: "Cevabın kilitlendi; bu turda değiştirilemez." },
@@ -304,8 +312,7 @@ export async function POST(
       );
     }
 
-    const state = await getRoomStateForRoom(room, payload.playerId);
-    return Response.json({ ok: true, state });
+    return Response.json({ ok: true });
   } catch (error) {
     return Response.json(
       {

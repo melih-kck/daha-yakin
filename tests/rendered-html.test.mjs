@@ -273,10 +273,18 @@ test("keeps room transitions fast on both phones", async () => {
   assert.match(page, /ROOM_SNAPSHOT_KEY/);
   assert.match(page, /acceptRoomState/);
   assert.doesNotMatch(page, /setInterval\(\(\) => void loadRoom\(true\), 1800\)/);
-  for (const route of [createRoute, joinRoute, roundRoute, respondRoute]) {
+  for (const route of [createRoute, joinRoute]) {
     assert.match(route, /getRoomState/);
     assert.match(route, /state/);
   }
+  assert.match(roundRoute, /json_group_array/);
+  assert.match(roundRoute, /buildUnansweredRound/);
+  assert.match(roundRoute, /\{ roundId: insert\.id, round \}/);
+  assert.doesNotMatch(roundRoute, /getRoomStateForRoom/);
+  assert.match(respondRoute, /AS has_extra_time/);
+  assert.match(respondRoute, /return Response\.json\(\{ ok: true \}\)/);
+  assert.doesNotMatch(respondRoute, /getRoomStateForRoom/);
+  assert.match(page, /else if \(data\.round\)/);
 });
 
 test("scores every competitive round with consistent rules", async () => {
@@ -477,6 +485,6 @@ test("locks submitted answers and rejects invalid competitive choices", async ()
 
   assert.match(respondRoute, /Bu cevap turun geçerli seçeneklerinden biri değil/);
   assert.match(respondRoute, /Cevabın kilitlendi; bu turda değiştirilemez/);
-  assert.match(respondRoute, /INSERT OR IGNORE INTO responses/);
-  assert.doesNotMatch(respondRoute, /DO UPDATE SET/);
+  assert.match(respondRoute, /ON CONFLICT\(round_id, player_id\) DO UPDATE/);
+  assert.match(respondRoute, /SET answer = responses\.answer/);
 });
