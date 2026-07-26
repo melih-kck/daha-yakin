@@ -81,7 +81,39 @@ function database() {
   return env.DB;
 }
 
-export async function ensureSchema() {
+let schemaReady: Promise<void> | null = null;
+
+export function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = verifyOrInitializeSchema().catch((error) => {
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
+async function verifyOrInitializeSchema() {
+  const db = database();
+  try {
+    await db.batch([
+      db.prepare(
+        `SELECT final_goal, game_mood, mode_pool, play_style, night_pack,
+                custom_pack_name, game_start_round, current_round_id,
+                pending_rematch_mode, pending_rematch_requested_by
+         FROM rooms LIMIT 0`,
+      ),
+      db.prepare("SELECT resume_token FROM players LIMIT 0"),
+      db.prepare("SELECT elapsed_ms FROM responses LIMIT 0"),
+      db.prepare("SELECT id FROM custom_cards LIMIT 0"),
+      db.prepare("SELECT id FROM joker_uses LIMIT 0"),
+    ]);
+  } catch {
+    await initializeSchema();
+  }
+}
+
+async function initializeSchema() {
   const db = database();
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS rooms (
@@ -295,67 +327,56 @@ export async function getRoomState(code: string, viewerId?: string | null) {
   const room = await findRoom(code);
   if (!room) return null;
 
-  if (viewerId) {
-    await db
-      .prepare(
-        "UPDATE players SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?",
-      )
-      .bind(viewerId, room.id)
-      .run();
-  }
-
-  const players = await getPlayers(room.id);
   const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
-  const completed = await db
-    .prepare(
-      `SELECT COUNT(*) AS count FROM rounds r
-       WHERE r.room_id = ?
-       AND r.round_number >= ?
-       AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
-    )
-    .bind(room.id, gameStartRound)
-    .first<{ count: number }>();
-
-  const completedRounds = Number(completed?.count ?? 0);
   const finalGoal = room.final_goal ?? DEFAULT_FINAL_GOAL;
   const modePool = parseModePool(room.mode_pool);
-  const compatibilityRow = await db
-    .prepare(
-      `SELECT
-         COUNT(*) AS played,
-         COALESCE(SUM(
-           CASE WHEN
-             (SELECT COUNT(DISTINCT x.answer) FROM responses x WHERE x.round_id = r.id) = 1
-           THEN 1 ELSE 0 END
-         ), 0) AS matches
-       FROM rounds r
-       WHERE r.room_id = ?
-         AND r.round_number >= ?
-         AND r.type = 'uyum'
-         AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
-    )
-    .bind(room.id, gameStartRound)
-    .first<{ played: number; matches: number }>();
-  const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
-  const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
   const competitive = room.play_style === "rekabetci";
-  const customCardRows = await db
-    .prepare(
-      `SELECT created_by_player_id, COUNT(*) AS count
-       FROM custom_cards
-       WHERE room_id = ?
-       GROUP BY created_by_player_id`,
-    )
-    .bind(room.id)
-    .all<{ created_by_player_id: string; count: number }>();
-  const customCountByPlayer = new Map(
-    customCardRows.results.map((row) => [
-      row.created_by_player_id,
-      Number(row.count),
-    ]),
-  );
-  const scoreRows = competitive
-    ? await db
+
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        "SELECT id, room_id, name, slot, resume_token FROM players WHERE room_id = ? ORDER BY slot",
+      )
+      .bind(room.id),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM rounds r
+         WHERE r.room_id = ?
+           AND r.round_number >= ?
+           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+      )
+      .bind(room.id, gameStartRound),
+    db
+      .prepare(
+        `SELECT
+           COUNT(*) AS played,
+           COALESCE(SUM(
+             CASE WHEN
+               (SELECT COUNT(DISTINCT x.answer) FROM responses x WHERE x.round_id = r.id) = 1
+             THEN 1 ELSE 0 END
+           ), 0) AS matches
+         FROM rounds r
+         WHERE r.room_id = ?
+           AND r.round_number >= ?
+           AND r.type = 'uyum'
+           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+      )
+      .bind(room.id, gameStartRound),
+    db
+      .prepare(
+        `SELECT created_by_player_id, COUNT(*) AS count
+         FROM custom_cards
+         WHERE room_id = ?
+         GROUP BY created_by_player_id`,
+      )
+      .bind(room.id),
+  ];
+
+  let scoreRowsIndex = -1;
+  let jokerRowsIndex = -1;
+  if (competitive) {
+    scoreRowsIndex = statements.push(
+      db
         .prepare(
           `SELECT
              r.id AS round_id,
@@ -374,20 +395,76 @@ export async function getRoomState(code: string, viewerId?: string | null) {
              AND (SELECT COUNT(*) FROM responses c WHERE c.round_id = r.id) >= 2
            ORDER BY r.round_number ASC`,
         )
-        .bind(room.id, gameStartRound)
-        .all<ScoringResponse>()
-    : { results: [] as ScoringResponse[] };
-  const jokerRows = competitive
-    ? await db
+        .bind(room.id, gameStartRound),
+    ) - 1;
+    jokerRowsIndex = statements.push(
+      db
         .prepare(
           `SELECT player_id, joker_type, round_id, payload_json
            FROM joker_uses
            WHERE room_id = ? AND game_start_round = ?
            ORDER BY id ASC`,
         )
-        .bind(room.id, gameStartRound)
-        .all<ScoringJokerUse>()
-    : { results: [] as ScoringJokerUse[] };
+        .bind(room.id, gameStartRound),
+    ) - 1;
+  }
+
+  let activeRoundIndex = -1;
+  let answerRowsIndex = -1;
+  if (room.current_round_id) {
+    activeRoundIndex = statements.push(
+      db
+        .prepare("SELECT * FROM rounds WHERE id = ? AND room_id = ?")
+        .bind(room.current_round_id, room.id),
+    ) - 1;
+    answerRowsIndex = statements.push(
+      db
+        .prepare(
+          `SELECT x.player_id, p.name AS player_name, x.answer
+           FROM responses x
+           JOIN players p ON p.id = x.player_id
+           WHERE x.round_id = ?
+           ORDER BY p.slot`,
+        )
+        .bind(room.current_round_id),
+    ) - 1;
+  }
+
+  const batchResults = await db.batch(statements);
+  const players = (batchResults[0]?.results ?? []) as PlayerRow[];
+  const completed = batchResults[1]?.results?.[0] as
+    | { count: number }
+    | undefined;
+  const compatibilityRow = batchResults[2]?.results?.[0] as
+    | { played: number; matches: number }
+    | undefined;
+  const customCardRows = {
+    results: (batchResults[3]?.results ?? []) as Array<{
+      created_by_player_id: string;
+      count: number;
+    }>,
+  };
+  const completedRounds = Number(completed?.count ?? 0);
+  const compatibilityPlayed = Number(compatibilityRow?.played ?? 0);
+  const compatibilityMatches = Number(compatibilityRow?.matches ?? 0);
+  const customCountByPlayer = new Map(
+    customCardRows.results.map((row) => [
+      row.created_by_player_id,
+      Number(row.count),
+    ]),
+  );
+  const scoreRows = {
+    results:
+      scoreRowsIndex >= 0
+        ? ((batchResults[scoreRowsIndex]?.results ?? []) as ScoringResponse[])
+        : [],
+  };
+  const jokerRows = {
+    results:
+      jokerRowsIndex >= 0
+        ? ((batchResults[jokerRowsIndex]?.results ?? []) as ScoringJokerUse[])
+        : [],
+  };
   const scoring = calculateScores(
     players,
     scoreRows.results,
@@ -396,29 +473,15 @@ export async function getRoomState(code: string, viewerId?: string | null) {
   const matchAwards = competitive
     ? calculateMatchAwards(players, scoreRows.results, jokerRows.results)
     : [];
-  let activeRound: RoundRow | null = null;
-  let answerRows: ResponseRow[] = [];
-
-  if (room.current_round_id) {
-    activeRound = await db
-      .prepare("SELECT * FROM rounds WHERE id = ? AND room_id = ?")
-      .bind(room.current_round_id, room.id)
-      .first<RoundRow>();
-
-    if (activeRound) {
-      const answers = await db
-        .prepare(
-          `SELECT x.player_id, p.name AS player_name, x.answer
-           FROM responses x
-           JOIN players p ON p.id = x.player_id
-           WHERE x.round_id = ?
-           ORDER BY p.slot`,
-        )
-        .bind(activeRound.id)
-        .all<ResponseRow>();
-      answerRows = answers.results;
-    }
-  }
+  const activeRound =
+    activeRoundIndex >= 0
+      ? ((batchResults[activeRoundIndex]?.results?.[0] as RoundRow | undefined) ??
+        null)
+      : null;
+  const answerRows =
+    answerRowsIndex >= 0
+      ? ((batchResults[answerRowsIndex]?.results ?? []) as ResponseRow[])
+      : [];
 
   const revealed = players.length === 2 && answerRows.length === 2;
   const targetPlayer = activeRound?.target_player_id

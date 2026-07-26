@@ -322,6 +322,10 @@ const MODES: Array<{
 
 const STORAGE_KEY = "aramizda-session-v1";
 const RECENT_SESSION_KEY = "aramizda-recent-session-v1";
+const ROOM_SNAPSHOT_KEY = "aramizda-room-snapshot-v1";
+const ROOM_SNAPSHOT_MAX_AGE_MS = 30 * 60 * 1000;
+const FAST_POLL_MS = 450;
+const ACTIVE_POLL_MS = 1400;
 const BUILT_IN_MODES = MODES.filter((mode) => mode.id !== "ozel");
 const ROUND_OPTIONS = [
   { value: 4, label: "Kısa" },
@@ -394,6 +398,48 @@ function safeReadRecentSession(): Session | null {
   }
 }
 
+function safeReadRoomSnapshot(session: Session): RoomState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(ROOM_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const snapshot = JSON.parse(raw) as {
+      code?: string;
+      playerId?: string;
+      savedAt?: number;
+      state?: RoomState;
+    };
+    if (
+      snapshot.code !== session.code ||
+      snapshot.playerId !== session.playerId ||
+      !snapshot.state ||
+      typeof snapshot.savedAt !== "number" ||
+      Date.now() - snapshot.savedAt > ROOM_SNAPSHOT_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    return snapshot.state;
+  } catch {
+    return null;
+  }
+}
+
+function saveRoomSnapshot(session: Session, state: RoomState) {
+  try {
+    window.sessionStorage.setItem(
+      ROOM_SNAPSHOT_KEY,
+      JSON.stringify({
+        code: session.code,
+        playerId: session.playerId,
+        savedAt: Date.now(),
+        state,
+      }),
+    );
+  } catch {
+    // Oyun akışı tarayıcı depolaması kapalıyken de devam eder.
+  }
+}
+
 function HeartProgress({
   completed,
   goal,
@@ -457,17 +503,46 @@ export default function Home() {
   const [historyState, setHistoryState] = useState<HistoryState | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [quickSeconds, setQuickSeconds] = useState(5);
+  const roomStateRef = useRef<RoomState | null>(null);
+  const roomStateJsonRef = useRef("");
+  const roomLoadInFlight = useRef<{
+    code: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const roomRequestSequence = useRef(0);
+  const latestAppliedRoomRequest = useRef(0);
   const quickStartedAt = useRef(0);
   const quickStartedRound = useRef<number | null>(null);
   const quickSubmittedRound = useRef<number | null>(null);
   const hasRoundExtraTime =
     roomState?.jokers.active.includes("extra_time") ?? false;
 
+  const acceptRoomState = useCallback(
+    (state: RoomState, requestId: number, activeSession: Session) => {
+      if (requestId < latestAppliedRoomRequest.current) return false;
+      latestAppliedRoomRequest.current = requestId;
+      const serializedState = JSON.stringify(state);
+      if (serializedState === roomStateJsonRef.current) return false;
+      roomStateJsonRef.current = serializedState;
+      roomStateRef.current = state;
+      setRoomState(state);
+      saveRoomSnapshot(activeSession, state);
+      return true;
+    },
+    [],
+  );
+
   useEffect(() => {
     const stored = safeReadSession();
     setRecentSession(safeReadRecentSession());
     const queryCode = new URLSearchParams(window.location.search).get("oda");
     if (stored) {
+      const snapshot = safeReadRoomSnapshot(stored);
+      if (snapshot) {
+        roomStateJsonRef.current = JSON.stringify(snapshot);
+        roomStateRef.current = snapshot;
+        setRoomState(snapshot);
+      }
       setSession(stored);
       setName(stored.playerName);
       setRoomCode(stored.code);
@@ -478,52 +553,96 @@ export default function Home() {
   }, []);
 
   const loadRoom = useCallback(
-    async (quiet = false) => {
-      if (!session) return;
-      try {
-        const response = await fetch(
-          `/api/rooms/${session.code}?playerId=${encodeURIComponent(session.playerId)}`,
-          { cache: "no-store" },
-        );
-        const data = (await response.json()) as RoomState & { error?: string };
-        if (!response.ok) throw new Error(data.error || "Oda bulunamadı.");
-        setRoomState(data);
-        if (
-          data.room.resumeToken &&
-          data.room.resumeToken !== session.resumeToken
-        ) {
-          const refreshed = {
-            ...session,
-            resumeToken: data.room.resumeToken,
-          };
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshed));
-          window.localStorage.setItem(
-            RECENT_SESSION_KEY,
-            JSON.stringify(refreshed),
-          );
-          setRecentSession(refreshed);
-          setSession(refreshed);
-        }
-        setError("");
-      } catch (caught) {
-        if (!quiet) {
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Odaya bağlanırken bir sorun oldu.",
-          );
-        }
+    (quiet = false) => {
+      if (!session) return Promise.resolve();
+      if (roomLoadInFlight.current?.code === session.code) {
+        return roomLoadInFlight.current.promise;
       }
+
+      const requestId = ++roomRequestSequence.current;
+      const request = (async () => {
+        try {
+          const response = await fetch(
+            `/api/rooms/${session.code}?playerId=${encodeURIComponent(session.playerId)}`,
+            { cache: "no-store" },
+          );
+          const data = (await response.json()) as RoomState & { error?: string };
+          if (!response.ok) throw new Error(data.error || "Oda bulunamadı.");
+          acceptRoomState(data, requestId, session);
+          if (
+            data.room.resumeToken &&
+            data.room.resumeToken !== session.resumeToken
+          ) {
+            const refreshed = {
+              ...session,
+              resumeToken: data.room.resumeToken,
+            };
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshed));
+            window.localStorage.setItem(
+              RECENT_SESSION_KEY,
+              JSON.stringify(refreshed),
+            );
+            setRecentSession(refreshed);
+            setSession(refreshed);
+          }
+          setError("");
+        } catch (caught) {
+          if (!quiet) {
+            setError(
+              caught instanceof Error
+                ? caught.message
+                : "Odaya bağlanırken bir sorun oldu.",
+            );
+          }
+        }
+      })();
+      const trackedRequest = request.finally(() => {
+        if (roomLoadInFlight.current?.promise === trackedRequest) {
+          roomLoadInFlight.current = null;
+        }
+      });
+      roomLoadInFlight.current = {
+        code: session.code,
+        promise: trackedRequest,
+      };
+      return trackedRequest;
     },
-    [session],
+    [acceptRoomState, session],
   );
 
   useEffect(() => {
     if (!session) return;
-    void loadRoom();
-    const timer = window.setInterval(() => void loadRoom(true), 1800);
-    return () => window.clearInterval(timer);
+    void loadRoom(roomStateRef.current?.room.code === session.code);
   }, [loadRoom, session]);
+
+  const shouldPollFast =
+    !roomState ||
+    roomState.players.length < 2 ||
+    !roomState.round ||
+    roomState.round.revealed ||
+    roomState.round.hasResponded ||
+    roomState.round.inputType === "waiting";
+  const roomPollDelay = shouldPollFast ? FAST_POLL_MS : ACTIVE_POLL_MS;
+
+  useEffect(() => {
+    if (!session || busy) return;
+    let cancelled = false;
+    let timer = 0;
+    const schedule = () => {
+      const delay = document.hidden
+        ? Math.max(2_500, roomPollDelay)
+        : roomPollDelay;
+      timer = window.setTimeout(async () => {
+        await loadRoom(true);
+        if (!cancelled) schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [busy, loadRoom, roomPollDelay, session]);
 
   useEffect(() => {
     setAnswer("");
@@ -600,9 +719,25 @@ export default function Home() {
           })),
         }),
       });
-      const data = (await response.json()) as Session & { error?: string };
+      const data = (await response.json()) as Session & {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) throw new Error(data.error || "Oda oluşturulamadı.");
-      persistSession(data);
+      const nextSession: Session = {
+        code: data.code,
+        playerId: data.playerId,
+        playerName: data.playerName,
+        resumeToken: data.resumeToken,
+      };
+      persistSession(nextSession);
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          nextSession,
+        );
+      }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Oda oluşturulamadı.",
@@ -626,9 +761,25 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim() }),
       });
-      const data = (await response.json()) as Session & { error?: string };
+      const data = (await response.json()) as Session & {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) throw new Error(data.error || "Odaya girilemedi.");
-      persistSession(data);
+      const nextSession: Session = {
+        code: data.code,
+        playerId: data.playerId,
+        playerName: data.playerName,
+        resumeToken: data.resumeToken,
+      };
+      persistSession(nextSession);
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          nextSession,
+        );
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Odaya girilemedi.");
     } finally {
@@ -654,11 +805,27 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ resumeToken: token }),
       });
-      const data = (await response.json()) as Session & { error?: string };
+      const data = (await response.json()) as Session & {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) {
         throw new Error(data.error || "Oyuna devam edilemedi.");
       }
-      persistSession(data);
+      const nextSession: Session = {
+        code: data.code,
+        playerId: data.playerId,
+        playerName: data.playerName,
+        resumeToken: data.resumeToken,
+      };
+      persistSession(nextSession);
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          nextSession,
+        );
+      }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Oyuna devam edilemedi.",
@@ -761,9 +928,20 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerId: session.playerId, mode }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) throw new Error(data.error || "Yeni tur açılamadı.");
-      await loadRoom();
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Yeni tur açılamadı.");
     } finally {
@@ -785,11 +963,22 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerId: session.playerId }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) {
         throw new Error(data.error || "Yeni oyun başlatılamadı.");
       }
-      await loadRoom();
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Yeni oyun başlatılamadı.",
@@ -816,7 +1005,10 @@ export default function Home() {
           prediction,
         }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) {
         throw new Error(data.error || "Joker kullanılamadı.");
       }
@@ -827,7 +1019,15 @@ export default function Home() {
             ? "Rövanş isteğin oda sahibine gönderildi."
             : "Joker bu tur için etkinleştirildi.",
       );
-      await loadRoom();
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Joker kullanılamadı.",
@@ -869,7 +1069,22 @@ export default function Home() {
                 activeLimit ?? 60_000,
                 Math.max(0, elapsedMs ?? activeLimit ?? 60_000),
               )
-            : undefined;
+          : undefined;
+    const requestId = ++roomRequestSequence.current;
+    const previousRoomState = roomState;
+    const optimisticState: RoomState = {
+      ...roomState,
+      round: {
+        ...activeRound,
+        hasResponded: true,
+        responseCount: Math.min(2, activeRound.responseCount + 1),
+      },
+    };
+    latestAppliedRoomRequest.current = requestId;
+    roomStateJsonRef.current = JSON.stringify(optimisticState);
+    roomStateRef.current = optimisticState;
+    setRoomState(optimisticState);
+    saveRoomSnapshot(session, optimisticState);
     setBusy(true);
     setError("");
     try {
@@ -883,11 +1098,28 @@ export default function Home() {
           elapsedMs: answerElapsed,
         }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) throw new Error(data.error || "Cevap gönderilemedi.");
       setAnswer("");
-      await loadRoom();
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
     } catch (caught) {
+      if (latestAppliedRoomRequest.current === requestId) {
+        roomStateJsonRef.current = JSON.stringify(previousRoomState);
+        roomStateRef.current = previousRoomState;
+        setRoomState(previousRoomState);
+        saveRoomSnapshot(session, previousRoomState);
+      }
       if (activeRound.type === "bes_saniye") {
         quickSubmittedRound.current = null;
       }
@@ -933,11 +1165,22 @@ export default function Home() {
           prompt,
         }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
       if (!response.ok) {
         throw new Error(data.error || "Gizli kart eklenemedi.");
       }
-      await loadRoom();
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
       return true;
     } catch (caught) {
       setError(
@@ -983,7 +1226,13 @@ export default function Home() {
       );
       setRecentSession(session);
     }
+    const invalidationId = ++roomRequestSequence.current;
+    latestAppliedRoomRequest.current = invalidationId;
+    roomLoadInFlight.current = null;
+    roomStateRef.current = null;
+    roomStateJsonRef.current = "";
     window.localStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(ROOM_SNAPSHOT_KEY);
     window.history.replaceState({}, "", window.location.pathname);
     setSession(null);
     setRoomState(null);

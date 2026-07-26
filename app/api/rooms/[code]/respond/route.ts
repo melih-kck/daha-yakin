@@ -3,6 +3,7 @@ import {
   findRoom,
   getPlayers,
   getRawDb,
+  getRoomState,
 } from "../../../../../db/room-store";
 import {
   isValidWordChainAnswer,
@@ -18,6 +19,7 @@ export async function POST(
   try {
     await ensureSchema();
     const { code: rawCode } = await params;
+    const code = rawCode.toUpperCase();
     const payload = (await request.json()) as {
       playerId?: string;
       roundId?: number;
@@ -37,7 +39,7 @@ export async function POST(
       );
     }
 
-    const room = await findRoom(rawCode.toUpperCase());
+    const room = await findRoom(code);
     if (!room || room.current_round_id !== Number(payload.roundId)) {
       return Response.json(
         { error: "Bu tur artık açık değil." },
@@ -256,7 +258,8 @@ export async function POST(
       .first<{ answer: string }>();
     if (existing) {
       if (existing.answer === answer) {
-        return Response.json({ ok: true, locked: true });
+        const state = await getRoomState(code, payload.playerId);
+        return Response.json({ ok: true, locked: true, state });
       }
       return Response.json(
         { error: "Cevabın kilitlendi; bu turda değiştirilemez." },
@@ -285,7 +288,8 @@ export async function POST(
       );
     }
 
-    return Response.json({ ok: true });
+    const state = await getRoomState(code, payload.playerId);
+    return Response.json({ ok: true, state });
   } catch (error) {
     return Response.json(
       {

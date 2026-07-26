@@ -1,4 +1,9 @@
-import { ensureSchema, findRoom, getRawDb } from "../../../db/room-store";
+import {
+  ensureSchema,
+  findRoom,
+  getRawDb,
+  getRoomState,
+} from "../../../db/room-store";
 import {
   getDefaultModesForMood,
   isGameMood,
@@ -136,8 +141,9 @@ export async function POST(request: Request) {
       ),
     ]);
 
+    const state = await getRoomState(code, playerId);
     return Response.json(
-      { code, playerId, playerName: name, resumeToken },
+      { code, playerId, playerName: name, resumeToken, state },
       { status: 201 },
     );
   } catch (error) {

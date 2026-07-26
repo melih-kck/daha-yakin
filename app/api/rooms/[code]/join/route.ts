@@ -3,6 +3,7 @@ import {
   findRoom,
   getPlayers,
   getRawDb,
+  getRoomState,
 } from "../../../../../db/room-store";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -54,8 +55,9 @@ export async function POST(
       .bind(playerId, room.id, name, resumeToken)
       .run();
 
+    const state = await getRoomState(code, playerId);
     return Response.json(
-      { code, playerId, playerName: name, resumeToken },
+      { code, playerId, playerName: name, resumeToken, state },
       { status: 201 },
     );
   } catch (error) {

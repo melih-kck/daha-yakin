@@ -2,6 +2,7 @@ import {
   ensureSchema,
   findRoom,
   getRawDb,
+  getRoomState,
 } from "../../../../../db/room-store";
 
 export async function POST(
@@ -65,7 +66,8 @@ export async function POST(
       .bind(nextGameStart, room.id)
       .run();
 
-    return Response.json({ ok: true });
+    const state = await getRoomState(code, payload.playerId);
+    return Response.json({ ok: true, state });
   } catch (error) {
     return Response.json(
       {

@@ -3,6 +3,7 @@ import {
   findRoom,
   getPlayers,
   getRawDb,
+  getRoomState,
 } from "../../../../../db/room-store";
 import { isGameMode } from "../../../../../lib/game-bank";
 import {
@@ -36,6 +37,11 @@ export async function POST(
         { status: 400 },
       );
     }
+    const respondWithState = async (result: Record<string, unknown>) =>
+      Response.json({
+        ...result,
+        state: await getRoomState(code, payload.playerId),
+      });
 
     const room = await findRoom(code);
     if (!room) {
@@ -148,7 +154,7 @@ export async function POST(
           )
           .bind(room.id),
       ]);
-      return Response.json({ ok: true, changedGame: true });
+      return respondWithState({ ok: true, changedGame: true });
     }
 
     if (payload.jokerType === "rematch") {
@@ -199,7 +205,7 @@ export async function POST(
           )
           .bind(activeRound.type, payload.playerId, room.id),
       ]);
-      return Response.json({ ok: true, rematchMode: activeRound.type });
+      return respondWithState({ ok: true, rematchMode: activeRound.type });
     }
 
     if (!activeRound || playerHasResponded || responseCount >= 2) {
@@ -236,7 +242,7 @@ export async function POST(
         activeRound.id,
         { prediction },
       ).run();
-      return Response.json({ ok: true });
+      return respondWithState({ ok: true });
     }
 
     if (
@@ -258,7 +264,7 @@ export async function POST(
       activeRound.id,
       {},
     ).run();
-    return Response.json({ ok: true });
+    return respondWithState({ ok: true });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Joker kullanılırken bir sorun oldu.";

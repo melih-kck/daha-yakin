@@ -241,6 +241,44 @@ test("ends each game at the goal and gives mode control to the host", async () =
   assert.match(migration, /ADD `game_start_round`/);
 });
 
+test("keeps room transitions fast on both phones", async () => {
+  const [page, store, createRoute, joinRoute, roundRoute, respondRoute] =
+    await Promise.all([
+      readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../db/room-store.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/api/rooms/route.ts", import.meta.url), "utf8"),
+      readFile(
+        new URL("../app/api/rooms/[code]/join/route.ts", import.meta.url),
+        "utf8",
+      ),
+      readFile(
+        new URL("../app/api/rooms/[code]/round/route.ts", import.meta.url),
+        "utf8",
+      ),
+      readFile(
+        new URL("../app/api/rooms/[code]/respond/route.ts", import.meta.url),
+        "utf8",
+      ),
+    ]);
+
+  assert.match(store, /let schemaReady: Promise<void> \| null = null/);
+  assert.match(store, /verifyOrInitializeSchema/);
+  assert.match(store, /const batchResults = await db\.batch\(statements\)/);
+  assert.doesNotMatch(
+    store,
+    /UPDATE players SET last_seen_at = CURRENT_TIMESTAMP/,
+  );
+  assert.match(page, /const FAST_POLL_MS = 450/);
+  assert.match(page, /const ACTIVE_POLL_MS = 1400/);
+  assert.match(page, /ROOM_SNAPSHOT_KEY/);
+  assert.match(page, /acceptRoomState/);
+  assert.doesNotMatch(page, /setInterval\(\(\) => void loadRoom\(true\), 1800\)/);
+  for (const route of [createRoute, joinRoute, roundRoute, respondRoute]) {
+    assert.match(route, /getRoomState/);
+    assert.match(route, /state/);
+  }
+});
+
 test("scores every competitive round with consistent rules", async () => {
   const { calculateScores, calculateMatchAwards } = await import(
     "../lib/scoring.ts"
