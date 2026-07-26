@@ -3,9 +3,7 @@ import {
   getRawDb,
 } from "../../../../../db/room-store";
 import {
-  isValidWordChainAnswer,
-  parseMemoryAnswer,
-  wordChainLetter,
+  parseMemoryResult,
 } from "../../../../../lib/mini-games";
 import { timedLimitMs } from "../../../../../lib/jokers";
 
@@ -39,7 +37,7 @@ export async function POST(
     const elapsedMs =
       typeof payload.elapsedMs === "number" &&
       Number.isFinite(payload.elapsedMs)
-        ? Math.max(0, Math.min(60_000, Math.round(payload.elapsedMs)))
+        ? Math.max(0, Math.min(90_000, Math.round(payload.elapsedMs)))
         : null;
     if (!payload.playerId || !payload.roundId || !rawAnswer) {
       return Response.json(
@@ -120,21 +118,26 @@ export async function POST(
         { status: 403 },
       );
     }
+    if (activeRound.type === "kelime_zinciri") {
+      return Response.json(
+        { error: "Kelime zinciri hamleleri sırayla gönderilmeli." },
+        { status: 409 },
+      );
+    }
 
     const existing = context.existing_answer
       ? { answer: context.existing_answer }
       : undefined;
     const quickLimit =
       timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 5_000;
-    const wordChainLimit =
-      timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 10_000;
     const memoryLimit =
       timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 60_000;
+    const presenterLimit =
+      timedLimitMs(activeRound.type, Boolean(context.has_extra_time)) ?? 45_000;
 
     const roundOptions = parseOptions(activeRound.options_json);
     const timedOut =
-      (activeRound.type === "bes_saniye" ||
-        activeRound.type === "kelime_zinciri") &&
+      activeRound.type === "bes_saniye" &&
       rawAnswer === "Süre doldu";
     if (
       (activeRound.input_type === "choice" ||
@@ -157,30 +160,27 @@ export async function POST(
         { status: 400 },
       );
     }
-    if (activeRound.type === "kelime_zinciri") {
-      const seed = roundOptions[0] ?? "";
-      if (
-        !timedOut &&
-        (elapsedMs === null ||
-          elapsedMs > wordChainLimit ||
-          !isValidWordChainAnswer(seed, rawAnswer))
-      ) {
-        const letter = wordChainLetter(seed).toLocaleUpperCase("tr-TR");
-        return Response.json(
-          {
-            error: letter
-              ? `Kelimen “${letter}” harfiyle başlamalı ve yalnızca harf içermeli.`
-              : "Kelime zinciri cevabı geçerli değil.",
-          },
-          { status: 400 },
-        );
-      }
+    const isPresenter =
+      (activeRound.type === "ciz_tahmin" ||
+        activeRound.type === "yasak_kelime") &&
+      activeRound.target_player_id === payload.playerId;
+    if (
+      isPresenter &&
+      (elapsedMs === null || elapsedMs > presenterLimit)
+    ) {
+      return Response.json(
+        { error: "Anlatım süresi geçerli değil." },
+        { status: 400 },
+      );
     }
+    const memoryResult =
+      activeRound.type === "hafiza" ? parseMemoryResult(rawAnswer) : null;
     if (
       activeRound.type === "hafiza" &&
       (elapsedMs === null ||
         elapsedMs > memoryLimit ||
-        parseMemoryAnswer(rawAnswer) === null)
+        !memoryResult ||
+        memoryResult.pairs !== Math.floor(roundOptions.length / 2))
     ) {
       return Response.json(
         { error: "Hafıza turu sonucu geçerli değil." },
@@ -191,9 +191,7 @@ export async function POST(
     let answerLimit =
       activeRound.type === "siralama"
         ? 2_000
-        : activeRound.type === "kelime_zinciri"
-          ? 32
-          : 500;
+        : 500;
     if (
       activeRound.type === "ciz_tahmin" &&
       activeRound.target_player_id === payload.playerId
@@ -277,12 +275,10 @@ export async function POST(
         ? timedOut
           ? quickLimit
           : elapsedMs
-        : activeRound.type === "kelime_zinciri"
-          ? timedOut
-            ? wordChainLimit
-            : elapsedMs
-          : activeRound.type === "hafiza"
+        : activeRound.type === "hafiza"
             ? elapsedMs
+            : isPresenter
+              ? elapsedMs
             : null;
 
     if (existing) {

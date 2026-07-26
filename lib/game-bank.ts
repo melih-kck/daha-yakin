@@ -134,11 +134,11 @@ const wordChain = (seed: string): GameCard => ({
 
 const memory = (
   title: string,
-  symbols: [string, string, string, string],
+  symbols: string[],
 ): GameCard => ({
   type: "hafiza",
   title: "Hafıza Kartları",
-  prompt: `${title}: dört çifti en az hamlede ve en hızlı şekilde bul.`,
+  prompt: `${title}: ${symbols.length} çifti önce az hamleyle, sonra hızlı tamamla.`,
   inputType: "memory",
   options: symbols.flatMap((symbol) => [symbol, symbol]),
 });
@@ -680,6 +680,146 @@ export const GAME_BANK: Record<GameMode, GameCard[]> = {
   ozel: [],
 };
 
+const EXPANSION_CARDS: Partial<Record<GameMode, GameCard[]>> = {
+  uyum: [
+    choice("uyum", "Aynı Frekans", "Birlikte uyanacağımız ilk sabah nasıl başlasın?", ["Kahvaltı hazırlayarak", "Biraz daha uyuyarak", "Yürüyüşe çıkarak", "Müzik açarak"]),
+    choice("uyum", "Aynı Frekans", "İkimizin ortak süper gücü hangisi olurdu?", ["Birbirini sakinleştirmek", "Her şeye gülmek", "Çözüm bulmak", "Umut vermek"]),
+    choice("uyum", "Aynı Frekans", "Birlikte açacağımız küçük dükkân ne satardı?", ["Kahve", "Kitap", "Çiçek", "Tatlı"]),
+    choice("uyum", "Aynı Frekans", "Yağmurlu bir günü nasıl değerlendirirdik?", ["Film maratonu", "Uzun sohbet", "Birlikte yemek", "Yağmurda yürüyüş"]),
+    choice("uyum", "Aynı Frekans", "Ortak tatilimizin tek kuralı ne olsun?", ["Alarm yok", "Plan yok", "Telefon az", "Her gün fotoğraf"]),
+    choice("uyum", "Aynı Frekans", "Bizi anlatan küçük sembol hangisi olsun?", ["Pusula", "Yıldız", "Dalga", "Anahtar"]),
+  ],
+  hangimiz: [
+    playerChoice("Hangimiz bir tartışmada konuyu daha çabuk toparlar?"),
+    playerChoice("Hangimiz plansız bir maceraya daha kolay evet der?"),
+    playerChoice("Hangimiz gelecekle ilgili daha çok hayal kurar?"),
+    playerChoice("Hangimiz partnerinin ses tonundaki değişimi daha hızlı fark eder?"),
+    playerChoice("Hangimiz birlikte izlenecek filmi seçerken daha kararsız kalır?"),
+    playerChoice("Hangimiz sürprizi son ana kadar saklamakta daha iyidir?"),
+  ],
+  quiz: [
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Kendime ayırdığım boş bir saatte ilk ne yaparım?", ["Müzik dinlerim", "Uyurum", "Dışarı çıkarım", "Bir şey izlerim"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Bir sürprizde en çok hangi ayrıntıya değer veririm?", ["Emek verilmesine", "Zamanlamaya", "Gizli kalmasına", "Kişisel olmasına"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Yeni bir şehirde önce nereyi görmek isterim?", ["Tarihi sokaklar", "Manzara noktası", "Yerel restoran", "Müze"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Beni sakinleştiren ses hangisidir?", ["Yağmur", "Deniz", "Müzik", "Senin sesin"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Birlikte yarışsak hangi konuda daha iddialı olurum?", ["Bilgi", "Hız", "Yaratıcılık", "Şans"]),
+    choice("quiz", "Partnerini Ne Kadar Tanıyorsun?", "Kendimi en çok ne zaman anlaşılmış hissederim?", ["Sözüm kesilmeden dinlenince", "Detaylar hatırlanınca", "Duygum sorulunca", "Yanımda sessizce kalınınca"]),
+  ],
+  tahmin: [
+    choice("tahmin", "Beni Tahmin Et", "Şu an kapım çalsa elinde ne olmasını isterdim?", ["Kahve", "Çiçek", "En sevdiğim yemek", "Sadece sen"]),
+    choice("tahmin", "Beni Tahmin Et", "Birlikte bir kursa yazılsak hangisini seçerdim?", ["Dans", "Seramik", "Yemek", "Fotoğraf"]),
+    choice("tahmin", "Beni Tahmin Et", "Beklenmedik boş bir günüm olsa nasıl değerlendirirdim?", ["Uyuyarak", "Gezerek", "Seni arayarak", "Film izleyerek"]),
+    choice("tahmin", "Beni Tahmin Et", "Beni en hızlı hangi cümle rahatlatır?", ["Yanındayım", "Seni anlıyorum", "Birlikte çözeriz", "Acele etmene gerek yok"]),
+    choice("tahmin", "Beni Tahmin Et", "Ortak evde en çok hangi köşeyi sahiplenirdim?", ["Mutfak", "Kanepe", "Balkon", "Çalışma masası"]),
+    choice("tahmin", "Beni Tahmin Et", "Bir anımızı çerçeveletsem hangisini seçerdim?", ["İlk fotoğraf", "En komik fotoğraf", "Bir yolculuk", "Sıradan güzel bir gün"]),
+  ],
+  sohbet: [
+    text("sohbet", "Gece Sohbeti", "Benden daha sık duymak istediğin ama istemeye çekindiğin cümle ne?"),
+    text("sohbet", "Gece Sohbeti", "Bir anlaşmazlıkta seni gerçekten duyduğumu nasıl gösterebilirim?"),
+    text("sohbet", "Gece Sohbeti", "Önümüzdeki üç ay içinde ilişkimiz için yapmak istediğin küçük değişiklik ne?"),
+    text("sohbet", "Gece Sohbeti", "Birbirimize verdiğimiz en güzel cesaret hangi konudaydı?"),
+  ],
+  ani: [
+    text("ani", "Bizim Arşiv", "Benden gelen ve gününü beklemediğin kadar güzelleştiren bir mesajı anlat."),
+    text("ani", "Bizim Arşiv", "İlk kez gerçekten anlaşılmış hissettiğin ortak anımız hangisiydi?"),
+    text("ani", "Bizim Arşiv", "Bir fotoğrafımızın arkasına tek cümle yazsan ne yazardın?"),
+    text("ani", "Bizim Arşiv", "Uzakta olduğumuz halde birlikteymişiz gibi hissettiğin bir anı anlat."),
+    text("ani", "Bizim Arşiv", "İlişkimizin en komik yanlış anlaşılması neydi?"),
+    text("ani", "Bizim Arşiv", "Beni özlediğini ilk kez çok güçlü hissettiğin an hangisiydi?"),
+  ],
+  gorev: [
+    task("İkiniz de üç dakika içinde aynı renkte bir eşya bulun; kamerada aynı anda gösterin."),
+    task("Birbiriniz için iki şarkılık mini çalma listesi hazırlayıp seçim nedeninizi açıklayın."),
+    task("Bir kâğıda sonraki buluşmanın en güzel anını hayal edip tek cümleyle yazın ve aynı anda gösterin."),
+    task("Partnerinizin bugün ihtiyaç duyabileceği tek bir destek cümlesi söyleyin."),
+  ],
+  hizli: [
+    choice("hizli", "Hızlı Tur", "Gece yolculuğu mu sabah yolculuğu mu?", ["Gece", "Sabah"]),
+    choice("hizli", "Hızlı Tur", "Sürpriz ziyaret mi planlı geri sayım mı?", ["Sürpriz ziyaret", "Geri sayım"]),
+    choice("hizli", "Hızlı Tur", "Birlikte yemek yapmak mı dışarıda keşfetmek mi?", ["Birlikte yapmak", "Dışarıda keşfetmek"]),
+  ],
+  gelecek: [
+    choice("gelecek", "Bir Gün Biz", "Aynı şehirdeki ilk haftamızın en önemli planı ne olsun?", ["Evi düzenlemek", "Şehri gezmek", "Arkadaşlarla kutlamak", "Sadece dinlenmek"]),
+    choice("gelecek", "Bir Gün Biz", "Ortak evimizde ilk birlikte alacağımız şey ne olsun?", ["Kahve makinesi", "Rahat koltuk", "Büyük masa", "Bir bitki"]),
+    choice("gelecek", "Bir Gün Biz", "Her yıl tekrarlayacağımız gelenek hangisi olsun?", ["Aynı yere gitmek", "Birbirimize mektup", "Ortak fotoğraf", "Yeni bir şey denemek"]),
+    choice("gelecek", "Bir Gün Biz", "Birlikte yaşarken korunmasını istediğin kişisel rutin hangisi?", ["Yalnız kalma zamanı", "Arkadaş zamanı", "Hobi zamanı", "Sessiz sabah"]),
+    choice("gelecek", "Bir Gün Biz", "Gelecekte zor bir haftayı nasıl kapatalım?", ["Evde özel yemek", "Uzun yürüyüş", "Kısa kaçamak", "Telefonsuz akşam"]),
+    choice("gelecek", "Bir Gün Biz", "Ortak hayal panomuzun ilk başlığı ne olsun?", ["Ev", "Seyahat", "Kariyer", "Küçük mutluluklar"]),
+    choice("gelecek", "Bir Gün Biz", "Birlikte öğrenip yıllarca sürdürmek istediğin beceri hangisi?", ["Yeni dil", "Dans", "Yemek", "Bir spor"]),
+    choice("gelecek", "Bir Gün Biz", "Beş yıl sonraki bize bugün hangi notu bırakmak istersin?", ["Sabırlı olun", "Birbirinizi dinleyin", "Macera yaratın", "Küçük şeyleri kutlayın"]),
+  ],
+  emoji: [
+    text("emoji", "Emoji Şifresi", "Partnerinin bugününü dört emojiyle tahmin et; sonra gerçeğini dinle."),
+    text("emoji", "Emoji Şifresi", "Bir sonraki buluşmanın ilk on dakikasını yalnızca emojilerle anlat."),
+    text("emoji", "Emoji Şifresi", "İlişkimizin şimdiye kadarki üç bölümünü üç ayrı emoji grubuyla özetle."),
+    text("emoji", "Emoji Şifresi", "Partnerine gizli bir iltifatı iki emoji ve tek ipucuyla anlat."),
+    text("emoji", "Emoji Şifresi", "Ortak evimizin havasını beş emojiyle tasarla."),
+    text("emoji", "Emoji Şifresi", "Bugün aramızdaki mesafeyi yenmek için yapabileceğimiz şeyi emojiyle anlat."),
+  ],
+  ciz_tahmin: [
+    drawing("Pusula"),
+    drawing("Köprü"),
+    drawing("Balon"),
+    drawing("Anahtar"),
+    drawing("Deniz kabuğu"),
+    drawing("Gökkuşağı"),
+    drawing("Mum"),
+    drawing("Karavan"),
+  ],
+  yasak_kelime: [
+    taboo("Özlemek", ["Uzak", "Hasret", "Görmek", "Beklemek"]),
+    taboo("Randevu", ["Buluşmak", "Saat", "Mekân", "Plan"]),
+    taboo("Mektup", ["Yazmak", "Kâğıt", "Zarf", "Posta"]),
+    taboo("Gülümseme", ["Mutlu", "Dudak", "Gülmek", "Yüz"]),
+    taboo("Macera", ["Heyecan", "Yolculuk", "Keşfetmek", "Risk"]),
+    taboo("Köprü", ["Nehir", "Geçmek", "Bağlamak", "Yol"]),
+    taboo("Hatıra", ["Geçmiş", "Anı", "Fotoğraf", "Hatırlamak"]),
+    taboo("Pusula", ["Yön", "Kuzey", "Harita", "Bulmak"]),
+  ],
+  siralama: [
+    ranking("Birlikte yaşarken korumak istediğin değerleri sırala.", ["Açık iletişim", "Güven", "Kişisel alan", "Ortak zaman"]),
+    ranking("Uzak mesafe ilişkisinde iyi gelen sürprizleri sırala.", ["Ansızın arama", "Küçük paket", "Uzun ses kaydı", "Planlı ziyaret"]),
+  ],
+  gizli_gorev: [
+    secretMission("Partnerine onda hayran olduğun bir gücü örnekle anlat.", "Partnerinin zor bir zamanda gösterdiği cesareti hatırlat."),
+    secretMission("On saniyede partnerine özel küçük bir slogan uydur.", "İlişkinize komik ama tatlı bir takım adı bul."),
+    secretMission("Bir sonraki buluşma için ücretsiz bir etkinlik öner.", "Bir sonraki çevrim içi buluşma için yaratıcı bir fikir öner."),
+    secretMission("Partnerine gözlerini kapatıp dinlemesini söyle ve kısa bir teşekkür konuşması yap.", "Partnerine seni dinlemesini söyle ve onda sevdiğin üç küçük ayrıntıyı say."),
+    secretMission("Bulunduğun odada ilişkinizi temsil eden bir nesne seçip nedenini anlat.", "Bulunduğun yerde geleceğinizi temsil eden bir nesne bulup göster."),
+    secretMission("Partnerinin moralini yükseltecek tek cümlelik bir not yazıp göster.", "Partnerine zor bir günde okuyabileceği tek cümlelik bir not hazırla."),
+    secretMission("Ortak bir anınızı haber spikeri gibi anlat.", "Bir sonraki buluşmanızı film fragmanı gibi anlat."),
+    secretMission("Partnerine yalnızca ikinizin anlayacağı tatlı bir şifreli mesaj gönder.", "Ortak bir anınızı üç kelimelik şifreye dönüştür."),
+  ],
+  kelime_zinciri: [
+    wordChain("Umut"),
+    wordChain("Yolculuk"),
+    wordChain("Rüya"),
+    wordChain("Güven"),
+    wordChain("Neşe"),
+    wordChain("Birlik"),
+    wordChain("Sohbet"),
+    wordChain("Macera"),
+  ],
+  hafiza: [
+    memory("Sakin başlangıç", ["♥", "☕", "♫", "✈"]),
+    memory("Tatlı ayrıntılar", ["🍓", "🌙", "🌹", "🎁", "🍰"]),
+    memory("Yol arkadaşlığı", ["🚗", "🧭", "🏕️", "📷", "🗺️"]),
+    memory("Ortak gelecek", ["🏡", "🐾", "🌊", "🌿", "🔑", "✨"]),
+    memory("Renkli randevu", ["🎈", "🍕", "🎬", "🎧", "🌈", "🕯️"]),
+    memory("Gece gökyüzü", ["🌙", "⭐", "☁️", "🚀", "🪐", "🌌"]),
+    memory("Kahvaltı masası", ["🥐", "🍯", "🫖", "🍊"]),
+    memory("Sahil günü", ["🏖️", "🐚", "🕶️", "🍉", "⛵"]),
+    memory("Yağmurlu akşam", ["☔", "🧣", "📚", "🍵", "🕯️"]),
+    memory("Küçük kutlama", ["🎂", "🎊", "🎀", "🥳", "💌", "🎶"]),
+    memory("Şehir keşfi", ["🚋", "🗺️", "🏛️", "🥨", "📸", "🎒"]),
+    memory("Evde huzur", ["🛋️", "🪴", "🧩", "🫶", "🧸", "🍪"]),
+  ],
+};
+
+for (const [mode, cards] of Object.entries(EXPANSION_CARDS)) {
+  GAME_BANK[mode as GameMode].push(...(cards ?? []));
+}
+
 export const GAME_MODES = Object.keys(GAME_BANK) as GameMode[];
 export const BUILT_IN_GAME_MODES = GAME_MODES.filter(
   (mode) => mode !== "ozel",
@@ -790,30 +930,65 @@ export function chooseRandomMode(
 
 export function chooseCard(
   mode: GameMode,
-  usedPrompts: string[],
+  usedCards: Array<
+    | string
+    | {
+        prompt: string;
+        optionsJson?: string;
+      }
+  >,
   mood: GameMood = "karisik",
 ) {
+  const usedKeys = usedCards.map((entry) =>
+    typeof entry === "string"
+      ? entry
+      : cardKey(entry.prompt, parseStoredOptions(entry.optionsJson)),
+  );
+  const recentKeys = new Set(usedKeys.slice(-4));
+  const hasBeenUsed = (card: GameCard) =>
+    usedKeys.includes(card.prompt) ||
+    usedKeys.includes(cardKey(card.prompt, card.options ?? []));
   const themedCards =
     mood === "karisik"
       ? []
       : MOOD_BANK[mood].filter((card) => card.type === mode);
   const unusedThemed = themedCards.filter(
-    (card) => !usedPrompts.includes(card.prompt),
+    (card) => !hasBeenUsed(card),
   );
   if (unusedThemed.length) {
     return unusedThemed[Math.floor(Math.random() * unusedThemed.length)];
   }
 
   const available = GAME_BANK[mode].filter(
-    (card) => !usedPrompts.includes(card.prompt),
+    (card) => !hasBeenUsed(card),
+  );
+  const fallbackPool = themedCards.length ? themedCards : GAME_BANK[mode];
+  const cooledFallback = fallbackPool.filter(
+    (card) => !recentKeys.has(cardKey(card.prompt, card.options ?? [])),
   );
   const pool = available.length
     ? available
-    : themedCards.length
-      ? themedCards
-      : GAME_BANK[mode];
+    : cooledFallback.length
+      ? cooledFallback
+      : fallbackPool;
   if (!pool.length) {
     throw new Error("Bu özel pakette henüz oynanacak kart yok.");
   }
   return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function cardKey(prompt: string, options: string[]) {
+  const normalizedOptions = [...options].sort((first, second) =>
+    first.localeCompare(second, "tr-TR"),
+  );
+  return `${prompt}\u0000${JSON.stringify(normalizedOptions)}`;
+}
+
+function parseStoredOptions(value?: string) {
+  try {
+    const parsed = JSON.parse(value ?? "[]");
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }

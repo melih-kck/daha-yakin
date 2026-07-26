@@ -118,6 +118,19 @@ export async function POST(
             .first<{ id: number }>(),
         )
       : false;
+    const reviewCount =
+      activeRound?.type === "gizli_gorev"
+        ? Number(
+            (
+              await db
+                .prepare(
+                  "SELECT COUNT(*) AS count FROM round_reviews WHERE round_id = ?",
+                )
+                .bind(activeRound.id)
+                .first<{ count: number }>()
+            )?.count ?? 0,
+          )
+        : 2;
 
     if (payload.jokerType === "change_game") {
       if (payload.playerId !== room.host_player_id) {
@@ -168,7 +181,12 @@ export async function POST(
     }
 
     if (payload.jokerType === "rematch") {
-      if (!activeRound || responseCount < 2 || !isGameMode(activeRound.type)) {
+      if (
+        !activeRound ||
+        responseCount < 2 ||
+        reviewCount < 2 ||
+        !isGameMode(activeRound.type)
+      ) {
         return Response.json(
           { error: "Rövanş jokeri tamamlanmış bir turun sonunda kullanılabilir." },
           { status: 409 },
@@ -179,7 +197,11 @@ export async function POST(
           `SELECT COUNT(*) AS count FROM rounds r
            WHERE r.room_id = ?
              AND r.round_number >= ?
-             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2
+             AND (
+               r.type <> 'gizli_gorev'
+               OR (SELECT COUNT(*) FROM round_reviews review WHERE review.round_id = r.id) >= 2
+             )`,
         )
         .bind(room.id, gameStartRound)
         .first<{ count: number }>();
@@ -264,7 +286,13 @@ export async function POST(
 
     if (
       payload.jokerType === "extra_time" &&
-      !["bes_saniye", "kelime_zinciri", "hafiza"].includes(activeRound.type)
+      ![
+        "bes_saniye",
+        "kelime_zinciri",
+        "ciz_tahmin",
+        "yasak_kelime",
+        "hafiza",
+      ].includes(activeRound.type)
     ) {
       return Response.json(
         { error: "Süre uzatma jokeri yalnızca süreli oyunlarda kullanılabilir." },

@@ -4,7 +4,11 @@ import {
   getPlayers,
   getRawDb,
 } from "../../../../../db/room-store";
-import { formatMemoryAnswer } from "../../../../../lib/mini-games";
+import {
+  formatMemoryAnswer,
+  isCloseGuess,
+  parseWordChainResult,
+} from "../../../../../lib/mini-games";
 
 type HistoryRow = {
   id: number;
@@ -80,6 +84,10 @@ export async function GET(
          JOIN players p ON p.id = x.player_id
          WHERE r.room_id = ?
            AND (SELECT COUNT(*) FROM responses c WHERE c.round_id = r.id) >= 2
+           AND (
+             r.type <> 'gizli_gorev'
+             OR (SELECT COUNT(*) FROM round_reviews review WHERE review.round_id = r.id) >= 2
+           )
          ORDER BY r.round_number DESC, p.slot ASC`,
       )
       .bind(room.id)
@@ -127,7 +135,7 @@ export async function GET(
         );
         matched =
           Boolean(solution && guesser) &&
-          normalizeAnswer(guesser?.answer ?? "") === normalizeAnswer(solution);
+          isCloseGuess(solution, guesser?.answer ?? "");
         prompt =
           item.type === "ciz_tahmin"
             ? `Çizilen kelime: ${solution}`
@@ -178,6 +186,23 @@ export async function GET(
         }));
       }
 
+      if (item.type === "kelime_zinciri") {
+        matched = item.answers.every((answer) => {
+          const result = parseWordChainResult(answer.answer);
+          return result !== null && result.timeouts === 0;
+        });
+        answers = item.answers.map((answer) => {
+          const result = parseWordChainResult(answer.answer);
+          return {
+            playerId: answer.playerId,
+            playerName: answer.playerName,
+            answer: result?.words.length
+              ? result.words.join(" → ")
+              : "İki turda da süre doldu",
+          };
+        });
+      }
+
       return {
         id: item.id,
         number: item.number,
@@ -217,15 +242,6 @@ function parseOptions(value: string) {
   } catch {
     return [];
   }
-}
-
-function normalizeAnswer(value: string) {
-  return value
-    .trim()
-    .toLocaleLowerCase("tr-TR")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9çğıöşü]+/g, "");
 }
 
 function parseRanking(value: string, options: string[]) {

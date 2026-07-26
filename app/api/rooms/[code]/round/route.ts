@@ -18,6 +18,8 @@ type RoundRoomRow = RoomRow & {
   players_json: string;
   completed_count: number;
   current_response_count: number;
+  current_round_type: string | null;
+  current_review_count: number;
   used_json: string;
   custom_cards_json: string;
   last_round_number: number;
@@ -74,6 +76,14 @@ export async function POST(
                  FROM responses completed_response
                  WHERE completed_response.round_id = completed_round.id
                ) >= 2
+               AND (
+                 completed_round.type <> 'gizli_gorev'
+                 OR (
+                   SELECT COUNT(*)
+                   FROM round_reviews completed_review
+                   WHERE completed_review.round_id = completed_round.id
+                 ) >= 2
+               )
            ) AS completed_count,
            CASE
              WHEN room.current_round_id IS NULL THEN 2
@@ -83,12 +93,29 @@ export async function POST(
                WHERE current_response.round_id = room.current_round_id
              )
            END AS current_response_count,
+           (
+             SELECT current_round.type
+             FROM rounds current_round
+             WHERE current_round.id = room.current_round_id
+           ) AS current_round_type,
+           CASE
+             WHEN room.current_round_id IS NULL THEN 2
+             ELSE (
+               SELECT COUNT(*)
+               FROM round_reviews current_review
+               WHERE current_review.round_id = room.current_round_id
+             )
+           END AS current_review_count,
            COALESCE((
              SELECT json_group_array(
-               json_object('prompt', used_round.prompt, 'type', used_round.type)
+               json_object(
+                 'prompt', used_round.prompt,
+                 'type', used_round.type,
+                 'optionsJson', used_round.options_json
+               )
              )
              FROM (
-               SELECT prompt, type
+               SELECT prompt, type, options_json
                FROM rounds
                WHERE room_id = room.id
                  AND round_number >= room.game_start_round
@@ -154,6 +181,18 @@ export async function POST(
           { status: 409 },
         );
       }
+      if (
+        room.current_round_type === "gizli_gorev" &&
+        Number(room.current_review_count ?? 0) < 2
+      ) {
+        return Response.json(
+          {
+            error:
+              "Önce ikiniz de partnerinizin gizli görevini değerlendirin.",
+          },
+          { status: 409 },
+        );
+      }
     }
 
     const mood = isGameMood(room.game_mood) ? room.game_mood : "karisik";
@@ -168,6 +207,7 @@ export async function POST(
       results: parseJsonArray<{
         prompt: string;
         type: string;
+        optionsJson: string;
       }>(room.used_json),
     };
     const playedModes = used.results
@@ -209,7 +249,12 @@ export async function POST(
     } else {
       card = chooseCard(
         mode,
-        used.results.slice(-24).map((row) => row.prompt),
+        used.results
+          .filter((row) => row.type === mode)
+          .map((row) => ({
+            prompt: row.prompt,
+            optionsJson: row.optionsJson,
+          })),
         mood,
       );
       if (mode === "hafiza" && card.options) {
@@ -225,7 +270,8 @@ export async function POST(
       mode === "tahmin" ||
       mode === "quiz" ||
       mode === "ciz_tahmin" ||
-      mode === "yasak_kelime"
+      mode === "yasak_kelime" ||
+      mode === "kelime_zinciri"
         ? players[(roundNumber + 1) % 2]
         : null;
 
@@ -353,7 +399,13 @@ function buildUnansweredRound({
       options[taskIndex] ??
       "Sana özel görevi tamamla; partnerinin görevi şimdilik gizli.";
   } else if (card.type === "kelime_zinciri") {
-    inputType = "word_chain";
+    inputType =
+      viewerId === targetPlayer?.id ? "word_chain" : "word_chain_waiting";
+    visibleOptions = options.slice(0, 1);
+    prompt =
+      viewerId === targetPlayer?.id
+        ? `Sıra sende: “${options[0] ?? ""}” kelimesinin son harfiyle yeni bir kelime yaz.`
+        : `${targetPlayer?.name ?? "Partnerin"} zincire yeni kelimeyi ekliyor.`;
   } else if (card.type === "hafiza") {
     inputType = "memory";
   }
@@ -379,6 +431,22 @@ function buildUnansweredRound({
     rankings: [],
     rankingSimilarity: null,
     secretTasks: [],
+    taskReview: null,
+    wordChain:
+      card.type === "kelime_zinciri"
+        ? {
+            entries: [],
+            nextPlayerId: targetPlayer?.id ?? null,
+            nextPlayerName: targetPlayer?.name ?? null,
+            currentSeed: options[0] ?? "",
+            completed: false,
+            totalLinks: 4,
+          }
+        : null,
+    memoryPairs:
+      card.type === "hafiza"
+        ? Math.max(4, Math.min(6, Math.floor(options.length / 2)))
+        : null,
     pointsAwarded: {},
   };
 }

@@ -37,7 +37,8 @@ export const JOKER_DEFINITIONS: Array<{
     id: "extra_time",
     icon: "+",
     name: "Süreyi Uzat",
-    description: "Süreli oyunda sana beş, hafızada on beş saniye ekler.",
+    description:
+      "Hızlı oyunlarda beş; çizim, anlatım ve hafızada on beş saniye ekler.",
   },
   {
     id: "change_game",
@@ -63,6 +64,9 @@ export function timedLimitMs(
 ): number | null {
   if (mode === "bes_saniye") return hasExtraTime ? 10_000 : 5_000;
   if (mode === "kelime_zinciri") return hasExtraTime ? 15_000 : 10_000;
+  if (mode === "ciz_tahmin" || mode === "yasak_kelime") {
+    return hasExtraTime ? 60_000 : 45_000;
+  }
   if (mode === "hafiza") return hasExtraTime ? 75_000 : 60_000;
   return null;
 }

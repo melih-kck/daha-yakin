@@ -88,6 +88,46 @@ export const responses = sqliteTable(
   ],
 );
 
+export const roundReviews = sqliteTable(
+  "round_reviews",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    roomId: text("room_id").notNull(),
+    roundId: integer("round_id").notNull(),
+    reviewerPlayerId: text("reviewer_player_id").notNull(),
+    targetPlayerId: text("target_player_id").notNull(),
+    success: integer("success").notNull(),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex("round_reviews_round_reviewer_unique").on(
+      table.roundId,
+      table.reviewerPlayerId,
+    ),
+  ],
+);
+
+export const wordChainEntries = sqliteTable(
+  "word_chain_entries",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    roomId: text("room_id").notNull(),
+    roundId: integer("round_id").notNull(),
+    sequenceNo: integer("sequence_no").notNull(),
+    playerId: text("player_id").notNull(),
+    word: text("word").notNull(),
+    elapsedMs: integer("elapsed_ms").notNull(),
+    timedOut: integer("timed_out").notNull().default(0),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex("word_chain_entries_round_sequence_unique").on(
+      table.roundId,
+      table.sequenceNo,
+    ),
+  ],
+);
+
 export const jokerUses = sqliteTable(
   "joker_uses",
   {

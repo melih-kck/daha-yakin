@@ -8,6 +8,7 @@ import {
   calculateScores,
   calculateMatchAwards,
   type ScoringResponse,
+  type ScoringTaskReview,
 } from "../lib/scoring";
 import {
   JOKER_TYPES,
@@ -17,7 +18,8 @@ import {
 import { nightPackName } from "../lib/night-packs";
 import {
   formatMemoryAnswer,
-  normalizeTurkishWord,
+  isCloseGuess,
+  parseWordChainResult,
 } from "../lib/mini-games";
 
 export const DEFAULT_FINAL_GOAL = 8;
@@ -63,7 +65,9 @@ type RoundRow = {
     | "drawing"
     | "taboo"
     | "ranking"
-    | "secret_task";
+    | "secret_task"
+    | "word_chain"
+    | "memory";
   options_json: string;
   target_player_id: string | null;
 };
@@ -72,6 +76,22 @@ type ResponseRow = {
   player_id: string;
   player_name: string;
   answer: string;
+};
+
+type TaskReviewRow = {
+  round_id: number;
+  reviewer_player_id: string;
+  target_player_id: string;
+  success: number;
+};
+
+type WordChainEntryRow = {
+  sequence_no: number;
+  player_id: string;
+  player_name: string;
+  word: string;
+  elapsed_ms: number;
+  timed_out: number;
 };
 
 function database() {
@@ -107,6 +127,8 @@ async function verifyOrInitializeSchema() {
       db.prepare("SELECT elapsed_ms FROM responses LIMIT 0"),
       db.prepare("SELECT id FROM custom_cards LIMIT 0"),
       db.prepare("SELECT id FROM joker_uses LIMIT 0"),
+      db.prepare("SELECT id FROM round_reviews LIMIT 0"),
+      db.prepare("SELECT id FROM word_chain_entries LIMIT 0"),
     ]);
   } catch {
     await initializeSchema();
@@ -174,6 +196,28 @@ async function initializeSchema() {
       prompt TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS round_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+      room_id TEXT NOT NULL,
+      round_id INTEGER NOT NULL,
+      reviewer_player_id TEXT NOT NULL,
+      target_player_id TEXT NOT NULL,
+      success INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(round_id, reviewer_player_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS word_chain_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+      room_id TEXT NOT NULL,
+      round_id INTEGER NOT NULL,
+      sequence_no INTEGER NOT NULL,
+      player_id TEXT NOT NULL,
+      word TEXT NOT NULL,
+      elapsed_ms INTEGER NOT NULL,
+      timed_out INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(round_id, sequence_no)
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS joker_uses (
       id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
       room_id TEXT NOT NULL,
@@ -197,6 +241,12 @@ async function initializeSchema() {
     ),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS joker_uses_room_match_idx ON joker_uses(room_id, game_start_round)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS round_reviews_room_round_idx ON round_reviews(room_id, round_id)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS word_chain_entries_room_round_idx ON word_chain_entries(room_id, round_id)",
     ),
   ]);
 
@@ -349,7 +399,11 @@ export async function getRoomStateForRoom(
         `SELECT COUNT(*) AS count FROM rounds r
          WHERE r.room_id = ?
            AND r.round_number >= ?
-           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2
+           AND (
+             r.type <> 'gizli_gorev'
+             OR (SELECT COUNT(*) FROM round_reviews review WHERE review.round_id = r.id) >= 2
+           )`,
       )
       .bind(room.id, gameStartRound),
     db
@@ -380,6 +434,7 @@ export async function getRoomStateForRoom(
 
   let scoreRowsIndex = -1;
   let jokerRowsIndex = -1;
+  let taskReviewHistoryIndex = -1;
   if (competitive) {
     scoreRowsIndex = statements.push(
       db
@@ -413,10 +468,28 @@ export async function getRoomStateForRoom(
         )
         .bind(room.id, gameStartRound),
     ) - 1;
+    taskReviewHistoryIndex = statements.push(
+      db
+        .prepare(
+          `SELECT
+             review.round_id,
+             review.reviewer_player_id,
+             review.target_player_id,
+             review.success
+           FROM round_reviews review
+           JOIN rounds r ON r.id = review.round_id
+           WHERE r.room_id = ?
+             AND r.round_number >= ?
+           ORDER BY review.id ASC`,
+        )
+        .bind(room.id, gameStartRound),
+    ) - 1;
   }
 
   let activeRoundIndex = -1;
   let answerRowsIndex = -1;
+  let taskReviewRowsIndex = -1;
+  let wordChainRowsIndex = -1;
   if (room.current_round_id) {
     activeRoundIndex = statements.push(
       db
@@ -431,6 +504,33 @@ export async function getRoomStateForRoom(
            JOIN players p ON p.id = x.player_id
            WHERE x.round_id = ?
            ORDER BY p.slot`,
+        )
+        .bind(room.current_round_id),
+    ) - 1;
+    taskReviewRowsIndex = statements.push(
+      db
+        .prepare(
+          `SELECT round_id, reviewer_player_id, target_player_id, success
+           FROM round_reviews
+           WHERE round_id = ?
+           ORDER BY id ASC`,
+        )
+        .bind(room.current_round_id),
+    ) - 1;
+    wordChainRowsIndex = statements.push(
+      db
+        .prepare(
+          `SELECT
+             entry.sequence_no,
+             entry.player_id,
+             player.name AS player_name,
+             entry.word,
+             entry.elapsed_ms,
+             entry.timed_out
+           FROM word_chain_entries entry
+           JOIN players player ON player.id = entry.player_id
+           WHERE entry.round_id = ?
+           ORDER BY entry.sequence_no ASC`,
         )
         .bind(room.current_round_id),
     ) - 1;
@@ -471,13 +571,26 @@ export async function getRoomStateForRoom(
         ? ((batchResults[jokerRowsIndex]?.results ?? []) as ScoringJokerUse[])
         : [],
   };
+  const taskReviewHistory = {
+    results:
+      taskReviewHistoryIndex >= 0
+        ? ((batchResults[taskReviewHistoryIndex]?.results ??
+            []) as ScoringTaskReview[])
+        : [],
+  };
   const scoring = calculateScores(
     players,
     scoreRows.results,
     jokerRows.results,
+    taskReviewHistory.results,
   );
   const matchAwards = competitive
-    ? calculateMatchAwards(players, scoreRows.results, jokerRows.results)
+    ? calculateMatchAwards(
+        players,
+        scoreRows.results,
+        jokerRows.results,
+        taskReviewHistory.results,
+      )
     : [];
   const activeRound =
     activeRoundIndex >= 0
@@ -487,6 +600,15 @@ export async function getRoomStateForRoom(
   const answerRows =
     answerRowsIndex >= 0
       ? ((batchResults[answerRowsIndex]?.results ?? []) as ResponseRow[])
+      : [];
+  const taskReviewRows =
+    taskReviewRowsIndex >= 0
+      ? ((batchResults[taskReviewRowsIndex]?.results ?? []) as TaskReviewRow[])
+      : [];
+  const wordChainRows =
+    wordChainRowsIndex >= 0
+      ? ((batchResults[wordChainRowsIndex]?.results ??
+          []) as WordChainEntryRow[])
       : [];
 
   const revealed = players.length === 2 && answerRows.length === 2;
@@ -547,6 +669,31 @@ export async function getRoomStateForRoom(
     playerName: string;
     task: string;
   }> = [];
+  let taskReview: {
+    viewerHasReviewed: boolean;
+    completed: boolean;
+    partnerReviewedViewer: boolean | null;
+    reviews: Array<{
+      reviewerPlayerId: string;
+      targetPlayerId: string;
+      success: boolean;
+    }>;
+  } | null = null;
+  let wordChain: {
+    entries: Array<{
+      sequence: number;
+      playerId: string;
+      playerName: string;
+      word: string;
+      timedOut: boolean;
+    }>;
+    nextPlayerId: string | null;
+    nextPlayerName: string | null;
+    currentSeed: string;
+    completed: boolean;
+    totalLinks: number;
+  } | null = null;
+  let memoryPairs: number | null = null;
   let roundAnswers = revealed
     ? answerRows.map((response) => ({
         playerId: response.player_id,
@@ -596,7 +743,7 @@ export async function getRoomStateForRoom(
       );
       roundMatched =
         Boolean(guesser && solution) &&
-        normalizeAnswer(guesser?.answer ?? "") === normalizeAnswer(solution ?? "");
+        isCloseGuess(solution ?? "", guesser?.answer ?? "");
       roundAnswers = answerRows.map((response) => ({
         playerId: response.player_id,
         playerName: response.player_name,
@@ -631,7 +778,7 @@ export async function getRoomStateForRoom(
       const targetWord = rawOptions[0] ?? "";
       roundMatched =
         Boolean(guesser && targetWord) &&
-        normalizeAnswer(guesser?.answer ?? "") === normalizeAnswer(targetWord);
+        isCloseGuess(targetWord, guesser?.answer ?? "");
       roundAnswers = answerRows.map((response) => ({
         playerId: response.player_id,
         playerName: response.player_name,
@@ -683,24 +830,83 @@ export async function getRoomStateForRoom(
         playerName: task.playerName,
         answer: task.task,
       }));
+      const partnerReview = taskReviewRows.find(
+        (review) => review.target_player_id === viewerId,
+      );
+      taskReview = {
+        viewerHasReviewed: taskReviewRows.some(
+          (review) => review.reviewer_player_id === viewerId,
+        ),
+        completed: taskReviewRows.length >= 2,
+        partnerReviewedViewer:
+          partnerReview === undefined ? null : Boolean(partnerReview.success),
+        reviews: taskReviewRows.map((review) => ({
+          reviewerPlayerId: review.reviewer_player_id,
+          targetPlayerId: review.target_player_id,
+          success: Boolean(review.success),
+        })),
+      };
     }
   }
 
   if (activeRound?.type === "kelime_zinciri") {
-    roundInputType = "word_chain";
-    if (revealed) {
-      const validAnswers = answerRows.filter(
-        (response) => response.answer !== "Süre doldu",
-      );
-      roundMatched =
-        validAnswers.length === 2 &&
-        normalizeTurkishWord(validAnswers[0].answer) !==
-          normalizeTurkishWord(validAnswers[1].answer);
+    const startingPlayer =
+      players.find(
+        (player) => player.id === activeRound.target_player_id,
+      ) ?? players[0];
+    const nextPlayer =
+      wordChainRows.length < 4 && players.length === 2
+        ? wordChainRows.length % 2 === 0
+          ? startingPlayer
+          : players.find((player) => player.id !== startingPlayer?.id) ?? null
+        : null;
+    const currentSeed =
+      [...wordChainRows]
+        .reverse()
+        .find((entry) => !entry.timed_out)?.word ??
+      rawOptions[0] ??
+      "";
+    wordChain = {
+      entries: wordChainRows.map((entry) => ({
+        sequence: Number(entry.sequence_no),
+        playerId: entry.player_id,
+        playerName: entry.player_name,
+        word: entry.word,
+        timedOut: Boolean(entry.timed_out),
+      })),
+      nextPlayerId: nextPlayer?.id ?? null,
+      nextPlayerName: nextPlayer?.name ?? null,
+      currentSeed,
+      completed: wordChainRows.length >= 4,
+      totalLinks: 4,
+    };
+    roundOptions = [currentSeed];
+    if (!revealed) {
+      roundInputType =
+        viewerId === nextPlayer?.id ? "word_chain" : "word_chain_waiting";
+      roundPrompt =
+        viewerId === nextPlayer?.id
+          ? `Sıra sende: “${currentSeed}” kelimesinin son harfiyle yeni bir kelime yaz.`
+          : `${nextPlayer?.name ?? "Partnerin"} zincire yeni kelimeyi ekliyor.`;
+    } else {
+      roundInputType = "word_chain_waiting";
+      roundMatched = wordChainRows.every((entry) => !entry.timed_out);
+      roundAnswers = answerRows.map((response) => {
+        const result = parseWordChainResult(response.answer);
+        return {
+          playerId: response.player_id,
+          playerName: response.player_name,
+          answer: result?.words.length
+            ? result.words.join(" → ")
+            : "İki turda da süre doldu",
+        };
+      });
     }
   }
 
   if (activeRound?.type === "hafiza") {
     roundInputType = "memory";
+    memoryPairs = Math.max(4, Math.min(6, Math.floor(rawOptions.length / 2)));
     roundMatched = null;
     if (revealed) {
       roundAnswers = answerRows.map((response) => ({
@@ -816,6 +1022,9 @@ export async function getRoomStateForRoom(
           rankings,
           rankingSimilarity,
           secretTasks,
+          taskReview,
+          wordChain,
+          memoryPairs,
           pointsAwarded: scoring.byRound.get(activeRound.id) ?? {},
         }
       : null,

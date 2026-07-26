@@ -132,7 +132,8 @@ test("ships the four synchronized long-distance games", async () => {
 });
 
 test("ships the synchronized word-chain and memory games", async () => {
-  const [gameBank, page, roundRoute, respondRoute] = await Promise.all([
+  const [gameBank, page, roundRoute, respondRoute, chainRoute, migration] =
+    await Promise.all([
     readFile(new URL("../lib/game-bank.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(
@@ -141,6 +142,14 @@ test("ships the synchronized word-chain and memory games", async () => {
     ),
     readFile(
       new URL("../app/api/rooms/[code]/respond/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../app/api/rooms/[code]/chain/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../drizzle/0008_sweet_grey_gargoyle.sql", import.meta.url),
       "utf8",
     ),
   ]);
@@ -152,9 +161,14 @@ test("ships the synchronized word-chain and memory games", async () => {
   assert.match(page, /function WordChainDuel/);
   assert.match(page, /function MemoryGame/);
   assert.match(page, /MAÇ SONU ÖDÜLLERİ/);
+  assert.match(page, /function WordChainTimeline/);
   assert.match(roundRoute, /mode === "hafiza"/);
-  assert.match(respondRoute, /isValidWordChainAnswer/);
-  assert.match(respondRoute, /parseMemoryAnswer/);
+  assert.match(respondRoute, /Kelime zinciri hamleleri sırayla gönderilmeli/);
+  assert.match(respondRoute, /parseMemoryResult/);
+  assert.match(chainRoute, /word_chain_entries/);
+  assert.match(chainRoute, /sequenceNo/);
+  assert.match(chainRoute, /isValidWordChainAnswer/);
+  assert.match(migration, /CREATE TABLE `word_chain_entries`/);
 });
 
 test("ships ready-made night packs and synchronized match jokers", async () => {
@@ -346,7 +360,7 @@ test("scores every competitive round with consistent rules", async () => {
   assert.deepEqual(speed.byRound.get(10), { p1: 2, p2: 1 });
   assert.deepEqual(speed.byRound.get(11), { p2: 2 });
 
-  const skillRounds = calculateScores(players, [
+  const skillRows = [
     row(20, 20, "tahmin", "p1", "Sahil", {
       input_type: "choice",
       target_player_id: "p1",
@@ -379,42 +393,54 @@ test("scores every competitive round with consistent rules", async () => {
     row(23, 26, "gizli_gorev", "p2", "Bitti", {
       input_type: "secret_task",
     }),
+  ];
+  const skillRounds = calculateScores(players, skillRows, [], [
+    {
+      round_id: 23,
+      target_player_id: "p1",
+      success: 0,
+    },
+    {
+      round_id: 23,
+      target_player_id: "p2",
+      success: 1,
+    },
   ]);
   assert.deepEqual(skillRounds.byRound.get(20), { p2: 2 });
-  assert.deepEqual(skillRounds.byRound.get(21), { p1: 2, p2: 1 });
+  assert.deepEqual(skillRounds.byRound.get(21), { p1: 2, p2: 2 });
   assert.deepEqual(skillRounds.byRound.get(22), { p1: 2, p2: 2 });
-  assert.deepEqual(skillRounds.byRound.get(23), { p2: 2, p1: 1 });
+  assert.deepEqual(skillRounds.byRound.get(23), { p1: 1, p2: 2 });
 
   const miniGames = [
-    row(30, 30, "kelime_zinciri", "p1", "insan", {
+    row(30, 30, "kelime_zinciri", "p1", '{"words":["insan","nar"],"timeouts":0,"totalElapsedMs":2300}', {
       input_type: "word_chain",
-      elapsed_ms: 800,
+      elapsed_ms: 2300,
     }),
-    row(30, 31, "kelime_zinciri", "p2", "inci", {
+    row(30, 31, "kelime_zinciri", "p2", '{"words":["inci"],"timeouts":1,"totalElapsedMs":11500}', {
       input_type: "word_chain",
-      elapsed_ms: 1500,
+      elapsed_ms: 11500,
     }),
-    row(31, 32, "kelime_zinciri", "p1", "umut", {
-      input_type: "word_chain",
-      elapsed_ms: 900,
-    }),
-    row(31, 33, "kelime_zinciri", "p2", "umut", {
-      input_type: "word_chain",
-      elapsed_ms: 1200,
-    }),
-    row(32, 34, "hafiza", "p1", '{"moves":5}', {
+    row(32, 34, "hafiza", "p1", '{"moves":5,"pairs":4}', {
       input_type: "memory",
       elapsed_ms: 2200,
     }),
-    row(32, 35, "hafiza", "p2", '{"moves":7}', {
+    row(32, 35, "hafiza", "p2", '{"moves":7,"pairs":4}', {
       input_type: "memory",
       elapsed_ms: 3400,
+    }),
+    row(33, 36, "hafiza", "p1", '{"moves":3,"pairs":4,"timedOut":true}', {
+      input_type: "memory",
+      elapsed_ms: 60_000,
+    }),
+    row(33, 37, "hafiza", "p2", '{"moves":6,"pairs":4}', {
+      input_type: "memory",
+      elapsed_ms: 8_000,
     }),
   ];
   const miniGameScores = calculateScores(players, miniGames);
   assert.deepEqual(miniGameScores.byRound.get(30), { p1: 2, p2: 1 });
-  assert.deepEqual(miniGameScores.byRound.get(31), { p1: 1 });
   assert.deepEqual(miniGameScores.byRound.get(32), { p1: 2, p2: 1 });
+  assert.deepEqual(miniGameScores.byRound.get(33), { p2: 2 });
   assert.deepEqual(
     calculateMatchAwards(players, miniGames).map((award) => award.title),
     ["Kelime Ustası", "Hafıza Şampiyonu"],
@@ -462,8 +488,11 @@ test("scores every competitive round with consistent rules", async () => {
 test("validates Turkish word chains and memory results", async () => {
   const {
     formatMemoryAnswer,
+    isCloseGuess,
     isValidWordChainAnswer,
     parseMemoryAnswer,
+    parseMemoryResult,
+    parseWordChainResult,
     wordChainLetter,
   } = await import("../lib/mini-games.ts");
 
@@ -474,7 +503,89 @@ test("validates Turkish word chains and memory results", async () => {
   assert.equal(isValidWordChainAnswer("Sevgi", "iki kelime"), false);
   assert.equal(parseMemoryAnswer('{"moves":7}'), 7);
   assert.equal(parseMemoryAnswer('{"moves":3}'), null);
-  assert.equal(formatMemoryAnswer('{"moves":7}'), "7 hamlede tamamladı");
+  assert.deepEqual(parseMemoryResult('{"moves":8,"pairs":5}'), {
+    moves: 8,
+    pairs: 5,
+    timedOut: false,
+  });
+  assert.equal(
+    formatMemoryAnswer('{"moves":7}'),
+    "4 çifti 7 hamlede tamamladı",
+  );
+  assert.equal(
+    formatMemoryAnswer('{"moves":3,"pairs":5,"timedOut":true}'),
+    "Süre doldu · 3 hamle",
+  );
+  assert.deepEqual(
+    parseWordChainResult(
+      '{"words":["insan","nar"],"timeouts":0,"totalElapsedMs":2200}',
+    ),
+    {
+      words: ["insan", "nar"],
+      timeouts: 0,
+      totalElapsedMs: 2200,
+    },
+  );
+  assert.equal(isCloseGuess("Gün batımı", "gün batım"), true);
+  assert.equal(isCloseGuess("Kahve", "kahv"), true);
+  assert.equal(isCloseGuess("Kalp", "kulp"), false);
+  assert.equal(isCloseGuess("Kalp", "telefon"), false);
+});
+
+test("prevents card repeats with prompt and option fingerprints", async () => {
+  const { chooseCard, GAME_BANK } = await import("../lib/game-bank.ts");
+  for (const [mode, cards] of Object.entries(GAME_BANK)) {
+    if (mode !== "ozel") {
+      assert.ok(cards.length >= 18, `${mode} needs at least 18 cards`);
+    }
+  }
+  for (const mode of [
+    "ciz_tahmin",
+    "yasak_kelime",
+    "gizli_gorev",
+    "kelime_zinciri",
+    "hafiza",
+  ]) {
+    const fingerprints = GAME_BANK[mode].map(
+      (card) => `${card.prompt}\u0000${JSON.stringify(card.options ?? [])}`,
+    );
+    assert.equal(
+      new Set(fingerprints).size,
+      fingerprints.length,
+      `${mode} contains a duplicate card`,
+    );
+    const used = [];
+    const seen = new Set();
+    for (let index = 0; index < GAME_BANK[mode].length; index += 1) {
+      const card = chooseCard(mode, used, "karisik");
+      const fingerprint = `${card.prompt}\u0000${JSON.stringify(card.options ?? [])}`;
+      assert.equal(seen.has(fingerprint), false, `${mode} repeated too early`);
+      seen.add(fingerprint);
+      used.push({
+        prompt: card.prompt,
+        optionsJson: JSON.stringify(card.options ?? []),
+      });
+    }
+  }
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const firstMemory = chooseCard("hafiza", [], "karisik");
+    const shuffledMemory = [...(firstMemory.options ?? [])].reverse();
+    const nextMemory = chooseCard(
+      "hafiza",
+      [
+        {
+          prompt: firstMemory.prompt,
+          optionsJson: JSON.stringify(shuffledMemory),
+        },
+      ],
+      "karisik",
+    );
+    assert.notEqual(nextMemory.prompt, firstMemory.prompt);
+  } finally {
+    Math.random = originalRandom;
+  }
 });
 
 test("locks submitted answers and rejects invalid competitive choices", async () => {

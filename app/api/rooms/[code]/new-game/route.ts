@@ -34,7 +34,11 @@ export async function POST(
           `SELECT COUNT(*) AS count FROM rounds r
            WHERE r.room_id = ?
              AND r.round_number >= ?
-             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2
+             AND (
+               r.type <> 'gizli_gorev'
+               OR (SELECT COUNT(*) FROM round_reviews review WHERE review.round_id = r.id) >= 2
+             )`,
         )
         .bind(room.id, gameStartRound),
       db

@@ -1,4 +1,8 @@
-import { normalizeTurkishWord, parseMemoryAnswer } from "./mini-games.ts";
+import {
+  isCloseGuess,
+  parseMemoryResult,
+  parseWordChainResult,
+} from "./mini-games.ts";
 import {
   timedLimitMs,
   type ScoringJokerUse,
@@ -27,10 +31,17 @@ export type MatchAward = {
   detail: string;
 };
 
+export type ScoringTaskReview = {
+  round_id: number;
+  target_player_id: string;
+  success: number;
+};
+
 export function calculateScores(
   players: ScoringPlayer[],
   rows: ScoringResponse[],
   jokerUses: ScoringJokerUse[] = [],
+  taskReviews: ScoringTaskReview[] = [],
 ) {
   const scores = new Map(players.map((player) => [player.id, 0]));
   const byRound = new Map<number, Record<string, number>>();
@@ -86,10 +97,10 @@ export function calculateScores(
         target &&
         guesser &&
         solution &&
-        normalizeAnswer(guesser.answer) === normalizeAnswer(solution)
+        isCloseGuess(solution, guesser.answer)
       ) {
         award(roundId, guesser.player_id, 2);
-        award(roundId, target.player_id, 1);
+        award(roundId, target.player_id, 2);
       }
       continue;
     }
@@ -108,11 +119,12 @@ export function calculateScores(
     }
 
     if (type === "gizli_gorev") {
-      const finishOrder = [...answers].sort(
-        (first, second) => first.response_id - second.response_id,
-      );
-      award(roundId, finishOrder[0].player_id, 2);
-      award(roundId, finishOrder[1].player_id, 1);
+      answers.forEach((answer) => award(roundId, answer.player_id, 1));
+      taskReviews
+        .filter(
+          (review) => review.round_id === roundId && Boolean(review.success),
+        )
+        .forEach((review) => award(roundId, review.target_player_id, 1));
       continue;
     }
 
@@ -138,52 +150,43 @@ export function calculateScores(
     }
 
     if (type === "kelime_zinciri") {
-      const valid = answers.filter(
-        (answer) =>
-          answer.answer !== "Süre doldu" &&
-          answer.elapsed_ms !== null &&
-          answer.elapsed_ms <=
-            (timedLimitMs(
-              type,
-              hasExtraTime(roundId, answer.player_id),
-            ) ?? 10_000),
-      );
-      if (!valid.length) continue;
-      const fastest = Math.min(
-        ...valid.map((answer) => answer.elapsed_ms ?? 10_000),
-      );
-      const duplicated =
-        valid.length === 2 &&
-        normalizeTurkishWord(valid[0].answer) ===
-          normalizeTurkishWord(valid[1].answer);
-      valid.forEach((answer) => {
-        if (answer.elapsed_ms === fastest) {
-          award(roundId, answer.player_id, duplicated ? 1 : 2);
-        } else if (!duplicated) {
-          award(roundId, answer.player_id, 1);
+      answers.forEach((answer) => {
+        const result = parseWordChainResult(answer.answer);
+        if (result?.words.length) {
+          award(roundId, answer.player_id, result.words.length);
         }
       });
       continue;
     }
 
     if (type === "hafiza") {
-      const valid = answers.filter(
-        (answer) =>
-          parseMemoryAnswer(answer.answer) !== null &&
+      const valid = answers.flatMap((answer) => {
+        const result = parseMemoryResult(answer.answer);
+        return result &&
+          !result.timedOut &&
           answer.elapsed_ms !== null &&
           answer.elapsed_ms <=
             (timedLimitMs(
               type,
               hasExtraTime(roundId, answer.player_id),
-            ) ?? 60_000),
-      );
+            ) ?? 60_000)
+          ? [{ answer, result }]
+          : [];
+      });
       if (!valid.length) continue;
-      const fastest = Math.min(
-        ...valid.map((answer) => answer.elapsed_ms ?? 60_000),
+      const bestMoves = Math.min(...valid.map((entry) => entry.result.moves));
+      const moveWinners = valid.filter(
+        (entry) => entry.result.moves === bestMoves,
       );
-      valid.forEach((answer) =>
-        award(roundId, answer.player_id, answer.elapsed_ms === fastest ? 2 : 1),
+      const bestTime = Math.min(
+        ...moveWinners.map((entry) => entry.answer.elapsed_ms ?? 60_000),
       );
+      valid.forEach((entry) => {
+        const won =
+          entry.result.moves === bestMoves &&
+          entry.answer.elapsed_ms === bestTime;
+        award(roundId, entry.answer.player_id, won ? 2 : 1);
+      });
       continue;
     }
 
@@ -239,9 +242,10 @@ export function calculateMatchAwards(
   players: ScoringPlayer[],
   rows: ScoringResponse[],
   jokerUses: ScoringJokerUse[] = [],
+  taskReviews: ScoringTaskReview[] = [],
 ): MatchAward[] {
   const awards: MatchAward[] = [];
-  const scoring = calculateScores(players, rows, jokerUses);
+  const scoring = calculateScores(players, rows, jokerUses, taskReviews);
 
   addTimedAward(
     awards,
@@ -256,32 +260,71 @@ export function calculateMatchAwards(
     (winner, elapsed) =>
       `${formatSeconds(elapsed)} saniyede “${winner.answer}” seçti`,
   );
-  addTimedAward(
-    awards,
-    rows.filter(
-      (row) =>
-        row.type === "kelime_zinciri" &&
-        row.answer !== "Süre doldu" &&
-        row.elapsed_ms !== null,
-    ),
-    "Aa",
-    "Kelime Ustası",
-    (winner, elapsed) =>
-      `“${winner.answer}” · ${formatSeconds(elapsed)} saniye`,
+  const chainCandidates = rows.flatMap((row) => {
+    const result =
+      row.type === "kelime_zinciri"
+        ? parseWordChainResult(row.answer)
+        : null;
+    return result && result.words.length && row.elapsed_ms !== null
+      ? [{ row, result }]
+      : [];
+  });
+  const bestChainLength = Math.max(
+    ...chainCandidates.map((candidate) => candidate.result.words.length),
+    0,
   );
-  addTimedAward(
-    awards,
-    rows.filter(
-      (row) =>
-        row.type === "hafiza" &&
-        parseMemoryAnswer(row.answer) !== null &&
-        row.elapsed_ms !== null,
-    ),
-    "◫",
-    "Hafıza Şampiyonu",
-    (winner, elapsed) =>
-      `${parseMemoryAnswer(winner.answer)} hamle · ${formatSeconds(elapsed)} saniye`,
+  const bestChainTime = Math.min(
+    ...chainCandidates
+      .filter(
+        (candidate) => candidate.result.words.length === bestChainLength,
+      )
+      .map((candidate) => candidate.row.elapsed_ms ?? 30_000),
   );
+  const chainWinners = chainCandidates.filter(
+    (candidate) =>
+      candidate.result.words.length === bestChainLength &&
+      candidate.row.elapsed_ms === bestChainTime,
+  );
+  if (chainWinners.length) {
+    awards.push({
+      icon: "Aa",
+      title: "Kelime Ustası",
+      playerIds: chainWinners.map((winner) => winner.row.player_id),
+      detail: `${chainWinners[0].result.words.join(" → ")} · ${bestChainLength} geçerli halka`,
+    });
+  }
+
+  const memoryCandidates = rows.flatMap((row) => {
+    const result =
+      row.type === "hafiza" ? parseMemoryResult(row.answer) : null;
+    return result && !result.timedOut && row.elapsed_ms !== null
+      ? [{ row, result }]
+      : [];
+  });
+  const bestMemoryMoves = Math.min(
+    ...memoryCandidates.map((candidate) => candidate.result.moves),
+    Number.POSITIVE_INFINITY,
+  );
+  const bestMemoryTime = Math.min(
+    ...memoryCandidates
+      .filter(
+        (candidate) => candidate.result.moves === bestMemoryMoves,
+      )
+      .map((candidate) => candidate.row.elapsed_ms ?? 60_000),
+  );
+  const memoryWinners = memoryCandidates.filter(
+    (candidate) =>
+      candidate.result.moves === bestMemoryMoves &&
+      candidate.row.elapsed_ms === bestMemoryTime,
+  );
+  if (memoryWinners.length) {
+    awards.push({
+      icon: "◫",
+      title: "Hafıza Şampiyonu",
+      playerIds: memoryWinners.map((winner) => winner.row.player_id),
+      detail: `${bestMemoryMoves} hamle · ${formatSeconds(bestMemoryTime)} saniye`,
+    });
+  }
 
   const guessTypes = new Set([
     "tahmin",

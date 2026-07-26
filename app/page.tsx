@@ -49,6 +49,7 @@ type ActiveRound = {
     | "taboo"
     | "ranking"
     | "word_chain"
+    | "word_chain_waiting"
     | "memory";
   options: string[];
   targetPlayerId: string | null;
@@ -72,6 +73,31 @@ type ActiveRound = {
     playerName: string;
     task: string;
   }>;
+  taskReview: {
+    viewerHasReviewed: boolean;
+    completed: boolean;
+    partnerReviewedViewer: boolean | null;
+    reviews: Array<{
+      reviewerPlayerId: string;
+      targetPlayerId: string;
+      success: boolean;
+    }>;
+  } | null;
+  wordChain: {
+    entries: Array<{
+      sequence: number;
+      playerId: string;
+      playerName: string;
+      word: string;
+      timedOut: boolean;
+    }>;
+    nextPlayerId: string | null;
+    nextPlayerName: string | null;
+    currentSeed: string;
+    completed: boolean;
+    totalLinks: number;
+  } | null;
+  memoryPairs: number | null;
   pointsAwarded: Record<string, number>;
 };
 
@@ -621,7 +647,11 @@ export default function Home() {
     !roomState.round ||
     roomState.round.revealed ||
     roomState.round.hasResponded ||
-    roomState.round.inputType === "waiting";
+    roomState.round.inputType === "waiting" ||
+    roomState.round.inputType === "word_chain_waiting" ||
+    (roomState.round.type === "gizli_gorev" &&
+      roomState.round.revealed &&
+      !roomState.round.taskReview?.completed);
   const roomPollDelay = shouldPollFast ? FAST_POLL_MS : ACTIVE_POLL_MS;
 
   useEffect(() => {
@@ -1075,12 +1105,10 @@ export default function Home() {
               elapsedMs ?? Date.now() - quickStartedAt.current,
             ),
           )
-        : activeRound.type === "kelime_zinciri"
-          ? Math.min(
-              activeLimit ?? 10_000,
-              Math.max(0, elapsedMs ?? activeLimit ?? 10_000),
-            )
-          : activeRound.type === "hafiza"
+        : activeRound.type === "hafiza" ||
+            ((activeRound.type === "ciz_tahmin" ||
+              activeRound.type === "yasak_kelime") &&
+              activeRound.targetPlayerId === session.playerId)
             ? Math.min(
                 activeLimit ?? 60_000,
                 Math.max(0, elapsedMs ?? activeLimit ?? 60_000),
@@ -1139,6 +1167,92 @@ export default function Home() {
       }
       setError(
         caught instanceof Error ? caught.message : "Cevap gönderilemedi.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitWordChain(word: string, elapsedMs: number) {
+    if (!session || !roomState?.round) return;
+    const activeRound = roomState.round;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/chain`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          roundId: activeRound.id,
+          word,
+          elapsedMs,
+        }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Kelime zinciri hamlesi gönderilemedi.");
+      }
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Kelime zinciri hamlesi gönderilemedi.",
+      );
+      await loadRoom(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitTaskReview(success: boolean) {
+    if (!session || !roomState?.round) return;
+    const activeRound = roomState.round;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          roundId: activeRound.id,
+          success,
+        }),
+      });
+      const data = (await response.json()) as {
+        error?: string;
+        state?: RoomState;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "Görev değerlendirmesi gönderilemedi.");
+      }
+      if (data.state) {
+        acceptRoomState(
+          data.state,
+          ++roomRequestSequence.current,
+          session,
+        );
+      } else {
+        await loadRoom();
+      }
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Görev değerlendirmesi gönderilemedi.",
       );
     } finally {
       setBusy(false);
@@ -1773,6 +1887,8 @@ export default function Home() {
     round?.type === "bes_saniye" && round.revealed
       ? round.answers.filter((item) => item.answer === "Süre doldu").length
       : 0;
+  const roundReadyForNext =
+    round?.type !== "gizli_gorev" || Boolean(round.taskReview?.completed);
 
   return (
     <main className="game-shell">
@@ -1957,6 +2073,20 @@ export default function Home() {
                 BU GÖREV YALNIZCA SENİN EKRANINDA
               </p>
             )}
+            {getRoundRule(
+              round,
+              roomState.room.playStyle === "rekabetci",
+            ) && (
+              <div className="round-rule">
+                <span>i</span>
+                <p>
+                  {getRoundRule(
+                    round,
+                    roomState.room.playStyle === "rekabetci",
+                  )}
+                </p>
+              </div>
+            )}
             {roomState.jokers.enabled && (
               <JokerTray
                 round={round}
@@ -1990,8 +2120,9 @@ export default function Home() {
               </div>
             ) : round.inputType === "word_chain" ? (
               <WordChainDuel
-                key={round.id}
-                seed={round.options[0] ?? ""}
+                key={`${round.id}-${round.wordChain?.entries.length ?? 0}`}
+                seed={round.wordChain?.currentSeed ?? round.options[0] ?? ""}
+                entries={round.wordChain?.entries ?? []}
                 limitMs={
                   timedLimitMs(
                     round.type,
@@ -2000,8 +2131,14 @@ export default function Home() {
                 }
                 disabled={busy}
                 onSubmit={(word, elapsedMs) =>
-                  void submitAnswer(word, elapsedMs)
+                  void submitWordChain(word, elapsedMs)
                 }
+              />
+            ) : round.inputType === "word_chain_waiting" ? (
+              <WordChainWaiting
+                entries={round.wordChain?.entries ?? []}
+                currentSeed={round.wordChain?.currentSeed ?? ""}
+                nextPlayerName={round.wordChain?.nextPlayerName}
               />
             ) : round.inputType === "memory" ? (
               <MemoryGame
@@ -2014,16 +2151,31 @@ export default function Home() {
                   ) ?? 60_000
                 }
                 disabled={busy}
-                onComplete={(moves, elapsedMs) =>
-                  void submitAnswer(JSON.stringify({ moves }), elapsedMs)
+                onComplete={(moves, elapsedMs, timedOut) =>
+                  void submitAnswer(
+                    JSON.stringify({
+                      moves,
+                      pairs:
+                        round.memoryPairs ??
+                        Math.floor(round.options.length / 2),
+                      timedOut,
+                    }),
+                    elapsedMs,
+                  )
                 }
               />
             ) : round.inputType === "drawing" ? (
               <DrawingBoard
                 key={round.id}
+                limitMs={
+                  timedLimitMs(
+                    round.type,
+                    roomState.jokers.active.includes("extra_time"),
+                  ) ?? 45_000
+                }
                 disabled={busy}
-                onSubmit={(strokes) =>
-                  void submitAnswer(JSON.stringify(strokes))
+                onSubmit={(strokes, elapsedMs) =>
+                  void submitAnswer(JSON.stringify(strokes), elapsedMs)
                 }
               />
             ) : round.inputType === "waiting" ? (
@@ -2041,23 +2193,21 @@ export default function Home() {
                 </div>
               </div>
             ) : round.inputType === "taboo" ? (
-              <div className="taboo-card">
-                <small>HEDEF KELİME</small>
-                <strong>{round.solution}</strong>
-                <p>Konuşarak anlat; aşağıdaki kelimeleri kullanma:</p>
-                <div className="forbidden-grid">
-                  {round.forbiddenWords.map((word) => (
-                    <span key={word}>{word}</span>
-                  ))}
-                </div>
-                <button
-                  className="primary-button full"
-                  disabled={busy}
-                  onClick={() => void submitAnswer("Kelimeyi anlattım")}
-                >
-                  Anlatmayı bitirdim <span>→</span>
-                </button>
-              </div>
+              <TabooPresenter
+                key={round.id}
+                solution={round.solution ?? ""}
+                forbiddenWords={round.forbiddenWords}
+                limitMs={
+                  timedLimitMs(
+                    round.type,
+                    roomState.jokers.active.includes("extra_time"),
+                  ) ?? 45_000
+                }
+                disabled={busy}
+                onSubmit={(elapsedMs) =>
+                  void submitAnswer("Kelimeyi anlattım", elapsedMs)
+                }
+              />
             ) : round.inputType === "ranking" ? (
               <RankingEditor
                 key={round.id}
@@ -2125,7 +2275,7 @@ export default function Home() {
               <div className="task-action">
                 <p>
                   {round.type === "gizli_gorev"
-                    ? "Görevini partnerine göstermeden tamamla. Bitirdiğin anda düğmeye dokun; ilk bitiren rekabetçi oyunda iki puan alır."
+                    ? "Görevini partnerine göstermeden tamamla. İkiniz de bitirince görevler açılır ve birbirinizi değerlendirirsiniz."
                     : "Görevi tamamlayın; sonra ikiniz de aşağıdaki düğmeye dokunun."}
                 </p>
                 <button
@@ -2182,6 +2332,12 @@ export default function Home() {
               result
             />
           )}
+          {round.type === "kelime_zinciri" && round.wordChain && (
+            <WordChainTimeline
+              entries={round.wordChain.entries}
+              currentSeed={round.wordChain.currentSeed}
+            />
+          )}
           <div className="answer-pair">
             {round.answers.map((item, index) => (
               <article key={item.playerId}>
@@ -2236,13 +2392,32 @@ export default function Home() {
             </div>
           )}
           {round.type === "gizli_gorev" && (
-            <div className="special-game-result matched">
+            <div
+              className={`special-game-result ${
+                round.taskReview?.completed ? "matched" : ""
+              }`}
+            >
               <span>⚑</span>
               <div>
-                <strong>İki gizli görev de tamamlandı.</strong>
-                <p>Görevleriniz artık birbirinize açık.</p>
+                <strong>
+                  {round.taskReview?.completed
+                    ? "Gizli görev değerlendirmesi tamamlandı."
+                    : "Görevler açıldı; şimdi birbirinizi değerlendirin."}
+                </strong>
+                <p>
+                  Her tamamlanan görev, partner onayıyla bir bonus puan
+                  kazandırır.
+                </p>
               </div>
             </div>
+          )}
+          {round.type === "gizli_gorev" && round.taskReview && (
+            <TaskReviewPanel
+              review={round.taskReview}
+              partnerName={partner?.name ?? "Partnerin"}
+              busy={busy}
+              onReview={(success) => void submitTaskReview(success)}
+            />
           )}
           {round.type === "bes_saniye" && (
             <div
@@ -2284,13 +2459,11 @@ export default function Home() {
               <span>Aa</span>
               <div>
                 <strong>
-                  {round.answers.some((item) => item.answer === "Süre doldu")
-                    ? "Süre doldu; geçerli kelime puanı belirledi."
-                    : round.matched
-                      ? "İki farklı kelimeyle zinciri uzattınız."
-                      : "Aynı kelimeyi buldunuz; hızlı olan öne geçti."}
+                  {round.matched
+                    ? "Dört geçerli halkayla zinciri tamamladınız."
+                    : "Zincir tamamlandı; geçerli halkalar puana dönüştü."}
                 </strong>
-                <p>Geçerli ve farklı kelimeler hız puanına da ortak olur.</p>
+                <p>Her geçerli kelime onu bulan oyuncuya bir puan kazandırır.</p>
               </div>
             </div>
           )}
@@ -2299,7 +2472,10 @@ export default function Home() {
               <span>◫</span>
               <div>
                 <strong>İki hafıza tahtası da tamamlandı.</strong>
-                <p>En kısa sürede bitiren oyuncu hız bonusunu aldı.</p>
+                <p>
+                  Önce daha az hamle, eşitlikte daha kısa süre kazananı
+                  belirledi.
+                </p>
               </div>
             </div>
           )}
@@ -2363,7 +2539,7 @@ export default function Home() {
             </b>{" "}
             kaldı.
           </p>
-          {roomState.jokers.enabled && (
+          {roomState.jokers.enabled && roundReadyForNext && (
             <RematchJoker
               pending={roomState.jokers.pendingRematch}
               available={roomState.jokers.available.includes("rematch")}
@@ -2373,7 +2549,8 @@ export default function Home() {
               onStart={(mode) => void startRound(mode)}
             />
           )}
-          {isHost ? (
+          {roundReadyForNext ? (
+            isHost ? (
             <>
               <button
                 className="primary-button"
@@ -2397,8 +2574,17 @@ export default function Home() {
                 />
               )}
             </>
+            ) : (
+              <HostTurnWait partnerName={partner?.name} />
+            )
           ) : (
-            <HostTurnWait partnerName={partner?.name} />
+            <div className="review-wait">
+              <span>⚑</span>
+              <p>
+                İkiniz de değerlendirmeyi tamamladığınızda sonraki oyun
+                açılacak.
+              </p>
+            </div>
           )}
         </section>
       ) : roomState.room.finalUnlocked && !round ? (
@@ -2531,6 +2717,35 @@ export default function Home() {
   );
 }
 
+function getRoundRule(round: ActiveRound, competitive: boolean) {
+  if (round.type === "ciz_tahmin") {
+    return `Çizenin 45 saniyesi var. Yakın yazım hataları kabul edilir${
+      competitive ? "; doğru tahminde ikiniz de 2 puan alırsınız" : ""
+    }.`;
+  }
+  if (round.type === "yasak_kelime") {
+    return `Anlatanın 45 saniyesi var; hedef ve yasak kelimeler söylenmez${
+      competitive ? "; doğru tahminde ikiniz de 2 puan alırsınız" : ""
+    }.`;
+  }
+  if (round.type === "gizli_gorev") {
+    return competitive
+      ? "İkiniz de 1 katılım puanı alır; partnerin tamamlandı derse 1 bonus puan daha kazanırsın."
+      : "İkiniz de bitirdikten sonra görevler açılır ve birbirinizi değerlendirirsiniz.";
+  }
+  if (round.type === "kelime_zinciri") {
+    return competitive
+      ? "Sırayla ikişer kelime yazın. Her geçerli halka 1 puan; bir kelime tekrar kullanılamaz."
+      : "Sırayla ikişer kelime yazın; her yeni kelime öncekinin son harfiyle başlamalı.";
+  }
+  if (round.type === "hafiza") {
+    return competitive
+      ? "Önce daha az hamle, eşitlikte daha kısa süre avantaj sağlar."
+      : "Tüm çiftleri en az hamleyle bulmaya çalış.";
+  }
+  return "";
+}
+
 function getRevealCopy(round: ActiveRound) {
   if (round.type === "ciz_tahmin") {
     return round.matched
@@ -2566,21 +2781,21 @@ function getRevealCopy(round: ActiveRound) {
   if (round.type === "gizli_gorev") {
     return {
       kicker: "GİZLİ GÖREVLER AÇILDI",
-      title: "İki ayrı görev, aynı anda tamamlandı.",
+      title: "İki ayrı görev şimdi birbirinize açık.",
     };
   }
   if (round.type === "kelime_zinciri") {
     return {
-      kicker: "KELİMELER ÇARPIŞTI",
+      kicker: "KELİME ZİNCİRİ TAMAMLANDI",
       title: round.matched
-        ? "Zincire iki farklı kelime eklendi."
-        : "Aynı kelime, iki ayrı ekranda belirdi.",
+        ? "Dört geçerli halka birbirine bağlandı."
+        : "Süreye rağmen geçerli halkalar zincirde kaldı.",
     };
   }
   if (round.type === "hafiza") {
     return {
-      kicker: "BÜTÜN ÇİFTLER BULUNDU",
-      title: "Hafızanız şimdi süreyle karşı karşıya.",
+      kicker: "HAFIZA TURU TAMAMLANDI",
+      title: "Hamleler ve süre şimdi karşı karşıya.",
     };
   }
   if (round.type === "ozel") {
@@ -2656,11 +2871,13 @@ function getRevealCopy(round: ActiveRound) {
 
 function WordChainDuel({
   seed,
+  entries,
   limitMs,
   disabled,
   onSubmit,
 }: {
   seed: string;
+  entries: NonNullable<ActiveRound["wordChain"]>["entries"];
   limitMs: number;
   disabled: boolean;
   onSubmit: (word: string, elapsedMs: number) => void;
@@ -2724,6 +2941,7 @@ function WordChainDuel({
 
   return (
     <div className="word-chain-game">
+      <WordChainTimeline entries={entries} currentSeed={seed} compact />
       <div className={`word-chain-clock ${seconds <= 3 ? "urgent" : ""}`}>
         <span>{seconds}</span>
         <small>saniye</small>
@@ -2752,8 +2970,8 @@ function WordChainDuel({
         disabled={disabled || locked}
       />
       <p>
-        Aynı kelimeyi yazarsanız yalnızca hızlı olan puan alır; farklı geçerli
-        kelimelerde ikiniz de puan kazanırsınız.
+        Zincirde kullanılan bir kelime tekrar yazılamaz. Bu turda bir geçerli
+        kelime bir puandır.
       </p>
       <button
         className="primary-button full"
@@ -2762,6 +2980,63 @@ function WordChainDuel({
       >
         Kelimeyi kilitle <span>→</span>
       </button>
+    </div>
+  );
+}
+
+function WordChainTimeline({
+  entries,
+  currentSeed,
+  compact = false,
+}: {
+  entries: NonNullable<ActiveRound["wordChain"]>["entries"];
+  currentSeed: string;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`word-chain-timeline ${compact ? "compact" : ""}`}>
+      {entries.length ? (
+        entries.map((entry) => (
+          <div
+            className={entry.timedOut ? "timed-out" : ""}
+            key={`${entry.sequence}-${entry.playerId}`}
+          >
+            <small>{entry.playerName}</small>
+            <strong>{entry.timedOut ? "Süre doldu" : entry.word}</strong>
+            <span>→</span>
+          </div>
+        ))
+      ) : (
+        <div className="seed">
+          <small>BAŞLANGIÇ</small>
+          <strong>{currentSeed}</strong>
+          <span>→</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WordChainWaiting({
+  entries,
+  currentSeed,
+  nextPlayerName,
+}: {
+  entries: NonNullable<ActiveRound["wordChain"]>["entries"];
+  currentSeed: string;
+  nextPlayerName: string | null | undefined;
+}) {
+  return (
+    <div className="word-chain-waiting">
+      <WordChainTimeline entries={entries} currentSeed={currentSeed} />
+      <span>Aa</span>
+      <h3>{nextPlayerName ?? "Partnerin"} kelime düşünüyor…</h3>
+      <p>Hamle gönderildiğinde sıra otomatik olarak sana geçecek.</p>
+      <div className="typing-dots">
+        <i />
+        <i />
+        <i />
+      </div>
     </div>
   );
 }
@@ -2775,13 +3050,18 @@ function MemoryGame({
   cards: string[];
   limitMs: number;
   disabled: boolean;
-  onComplete: (moves: number, elapsedMs: number) => void;
+  onComplete: (
+    moves: number,
+    elapsedMs: number,
+    timedOut: boolean,
+  ) => void;
 }) {
   const [openCards, setOpenCards] = useState<number[]>([]);
   const [matchedCards, setMatchedCards] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
-  const [seconds, setSeconds] = useState(0);
+  const [seconds, setSeconds] = useState(Math.ceil(limitMs / 1000));
   const startedAt = useRef(0);
+  const movesRef = useRef(0);
   const resolving = useRef(false);
   const submitted = useRef(false);
   const resolveTimer = useRef<number | null>(null);
@@ -2796,12 +3076,14 @@ function MemoryGame({
       startedAt.current = window.performance.now();
     }
     const timer = window.setInterval(() => {
-      setSeconds(
-        Math.min(
-          Math.ceil(limitMs / 1000),
-          Math.floor((window.performance.now() - startedAt.current) / 1000),
-        ),
-      );
+      const elapsed = window.performance.now() - startedAt.current;
+      setSeconds(Math.max(0, Math.ceil((limitMs - elapsed) / 1000)));
+      if (elapsed >= limitMs && !submitted.current) {
+        submitted.current = true;
+        resolving.current = true;
+        window.clearInterval(timer);
+        onCompleteRef.current(movesRef.current, limitMs, true);
+      }
     }, 500);
     return () => {
       window.clearInterval(timer);
@@ -2827,6 +3109,7 @@ function MemoryGame({
 
     const firstIndex = openCards[0];
     const nextMoves = moves + 1;
+    movesRef.current = nextMoves;
     setMoves(nextMoves);
     setOpenCards([firstIndex, index]);
     resolving.current = true;
@@ -2842,6 +3125,7 @@ function MemoryGame({
               limitMs,
               window.performance.now() - startedAt.current,
             ),
+            false,
           );
         }
       }
@@ -2857,13 +3141,16 @@ function MemoryGame({
           <b>{moves}</b> hamle
         </span>
         <span>
-          <b>{matchedCards.length / 2}/4</b> çift
+          <b>{matchedCards.length / 2}/{cards.length / 2}</b> çift
         </span>
         <span>
-          <b>{seconds}</b> sn
+          <b>{seconds}</b> sn kaldı
         </span>
       </div>
-      <div className="memory-grid" aria-label="Hafıza kartları">
+      <div
+        className={`memory-grid pairs-${cards.length / 2}`}
+        aria-label="Hafıza kartları"
+      >
         {cards.map((card, index) => {
           const visible =
             openCards.includes(index) || matchedCards.includes(index);
@@ -2886,7 +3173,153 @@ function MemoryGame({
           );
         })}
       </div>
-      <p>Dört çifti bulduğunda sonuç otomatik olarak kilitlenir.</p>
+      <p>
+        {cards.length / 2} çifti bulduğunda sonuç otomatik olarak kilitlenir.
+      </p>
+    </div>
+  );
+}
+
+function TabooPresenter({
+  solution,
+  forbiddenWords,
+  limitMs,
+  disabled,
+  onSubmit,
+}: {
+  solution: string;
+  forbiddenWords: string[];
+  limitMs: number;
+  disabled: boolean;
+  onSubmit: (elapsedMs: number) => void;
+}) {
+  const [seconds, setSeconds] = useState(Math.ceil(limitMs / 1000));
+  const [locked, setLocked] = useState(false);
+  const startedAt = useRef(0);
+  const submitted = useRef(false);
+  const onSubmitRef = useRef(onSubmit);
+
+  useEffect(() => {
+    onSubmitRef.current = onSubmit;
+  }, [onSubmit]);
+
+  useEffect(() => {
+    if (!startedAt.current) {
+      startedAt.current = window.performance.now();
+      submitted.current = false;
+      setLocked(false);
+    }
+    const timer = window.setInterval(() => {
+      const elapsed = window.performance.now() - startedAt.current;
+      setSeconds(Math.max(0, Math.ceil((limitMs - elapsed) / 1000)));
+      if (elapsed >= limitMs && !submitted.current) {
+        submitted.current = true;
+        setLocked(true);
+        window.clearInterval(timer);
+        onSubmitRef.current(limitMs);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [limitMs]);
+
+  function finish() {
+    if (submitted.current) return;
+    submitted.current = true;
+    setLocked(true);
+    onSubmit(
+      Math.min(limitMs, window.performance.now() - startedAt.current),
+    );
+  }
+
+  return (
+    <div className="taboo-card">
+      <div className={`action-clock ${seconds <= 10 ? "urgent" : ""}`}>
+        <b>{seconds}</b>
+        <small>saniye</small>
+      </div>
+      <small>HEDEF KELİME</small>
+      <strong>{solution}</strong>
+      <p>Konuşarak anlat; aşağıdaki kelimeleri kullanma:</p>
+      <div className="forbidden-grid">
+        {forbiddenWords.map((word) => (
+          <span key={word}>{word}</span>
+        ))}
+      </div>
+      <button
+        className="primary-button full"
+        disabled={disabled || locked}
+        onClick={finish}
+      >
+        Anlatmayı bitirdim <span>→</span>
+      </button>
+    </div>
+  );
+}
+
+function TaskReviewPanel({
+  review,
+  partnerName,
+  busy,
+  onReview,
+}: {
+  review: NonNullable<ActiveRound["taskReview"]>;
+  partnerName: string;
+  busy: boolean;
+  onReview: (success: boolean) => void;
+}) {
+  if (review.completed) {
+    return (
+      <div className="task-review-panel complete">
+        <span>✓</span>
+        <div>
+          <strong>İkiniz de değerlendirdiniz.</strong>
+          <p>
+            Partnerin senin görevin için{" "}
+            <b>
+              {review.partnerReviewedViewer
+                ? "tamamlandı"
+                : "bu kez tamamlanmadı"}
+            </b>{" "}
+            dedi.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (review.viewerHasReviewed) {
+    return (
+      <div className="task-review-panel waiting">
+        <span>…</span>
+        <div>
+          <strong>Değerlendirmen kilitlendi.</strong>
+          <p>{partnerName} de değerlendirdiğinde sonraki oyun açılacak.</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="task-review-panel">
+      <span>⚑</span>
+      <div>
+        <strong>{partnerName} kendi görevini tamamladı mı?</strong>
+        <p>İlk bitiren yarışı yok; gördüğüne göre dürüstçe değerlendir.</p>
+        <div className="task-review-actions">
+          <button
+            className="primary-button"
+            disabled={busy}
+            onClick={() => onReview(true)}
+          >
+            Tamamladı ✓
+          </button>
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => onReview(false)}
+          >
+            Bu kez tamamlanmadı
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2937,15 +3370,51 @@ function paintDrawing(canvas: HTMLCanvasElement, strokes: DrawingStrokes) {
 }
 
 function DrawingBoard({
+  limitMs,
   disabled,
   onSubmit,
 }: {
+  limitMs: number;
   disabled: boolean;
-  onSubmit: (strokes: DrawingStrokes) => void;
+  onSubmit: (strokes: DrawingStrokes, elapsedMs: number) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const [strokes, setStrokes] = useState<DrawingStrokes>([]);
+  const [seconds, setSeconds] = useState(Math.ceil(limitMs / 1000));
+  const [locked, setLocked] = useState(false);
+  const strokesRef = useRef<DrawingStrokes>([]);
+  const startedAt = useRef(0);
+  const submitted = useRef(false);
+  const onSubmitRef = useRef(onSubmit);
+
+  useEffect(() => {
+    strokesRef.current = strokes;
+  }, [strokes]);
+
+  useEffect(() => {
+    onSubmitRef.current = onSubmit;
+  }, [onSubmit]);
+
+  useEffect(() => {
+    if (!startedAt.current) {
+      startedAt.current = window.performance.now();
+      submitted.current = false;
+      setLocked(false);
+    }
+    const timer = window.setInterval(() => {
+      const elapsed = window.performance.now() - startedAt.current;
+      setSeconds(Math.max(0, Math.ceil((limitMs - elapsed) / 1000)));
+      if (elapsed >= limitMs && !submitted.current) {
+        submitted.current = true;
+        setLocked(true);
+        drawingRef.current = false;
+        window.clearInterval(timer);
+        onSubmitRef.current(strokesRef.current, limitMs);
+      }
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [limitMs]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -2974,7 +3443,7 @@ function DrawingBoard({
   }
 
   function beginStroke(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (disabled) return;
+    if (disabled || submitted.current) return;
     drawingRef.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointFromEvent(event);
@@ -2982,7 +3451,7 @@ function DrawingBoard({
   }
 
   function extendStroke(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (!drawingRef.current || disabled) return;
+    if (!drawingRef.current || disabled || submitted.current) return;
     const point = pointFromEvent(event);
     setStrokes((current) => {
       const next = current.map((stroke) => [...stroke]);
@@ -3000,8 +3469,23 @@ function DrawingBoard({
     }
   }
 
+  function finishDrawing() {
+    if (submitted.current || !strokesRef.current.length) return;
+    submitted.current = true;
+    setLocked(true);
+    drawingRef.current = false;
+    onSubmit(
+      strokesRef.current,
+      Math.min(limitMs, window.performance.now() - startedAt.current),
+    );
+  }
+
   return (
     <div className="drawing-board">
+      <div className={`action-clock ${seconds <= 10 ? "urgent" : ""}`}>
+        <b>{seconds}</b>
+        <small>saniye</small>
+      </div>
       <div className="drawing-paper">
         <canvas
           ref={canvasRef}
@@ -3020,14 +3504,14 @@ function DrawingBoard({
         <div>
           <button
             type="button"
-            disabled={disabled || !strokes.length}
+            disabled={disabled || locked || !strokes.length}
             onClick={() => setStrokes((current) => current.slice(0, -1))}
           >
             Son çizgiyi geri al
           </button>
           <button
             type="button"
-            disabled={disabled || !strokes.length}
+            disabled={disabled || locked || !strokes.length}
             onClick={() => setStrokes([])}
           >
             Temizle
@@ -3035,8 +3519,8 @@ function DrawingBoard({
         </div>
         <button
           className="primary-button"
-          disabled={disabled || !strokes.length}
-          onClick={() => onSubmit(strokes)}
+          disabled={disabled || locked || !strokes.length}
+          onClick={finishDrawing}
         >
           Çizimi gönder <span>→</span>
         </button>
@@ -3466,23 +3950,23 @@ function Scoreboard({
         </summary>
         <div>
           <p>
-            <b>Doğru tahmin:</b> tahmin eden +2; çizim ve yasak kelimede anlatan
-            ayrıca +1.
+            <b>Doğru tahmin:</b> klasik tahminde bilen +2; çizim ve yasak
+            kelimede başarılı ikili +2’şer.
           </p>
           <p>
-            <b>Hız yarışı:</b> en hızlı geçerli cevap +2, diğer geçerli cevap
-            +1.
+            <b>5 saniye:</b> en hızlı geçerli seçim +2, diğer geçerli seçim +1.
           </p>
           <p>
             <b>Uyum:</b> aynı seçim +1’er; sıralamada tam eşleşme +2’şer,
             %75 ve üzeri +1’er.
           </p>
           <p>
-            <b>Gizli görev:</b> ilk tamamlayan +2, diğer oyuncu +1.
+            <b>Gizli görev:</b> katılım +1; partnerin görevi onaylarsa +1 bonus.
           </p>
           <p>
-            <b>Kelime ve hafıza:</b> en hızlı geçerli sonuç +2, diğer geçerli
-            sonuç +1; aynı kelimede yalnızca hızlı olan +1 alır.
+            <b>Kelime ve hafıza:</b> zincirde her geçerli halka +1; hafızada
+            daha az hamle yapan +2, diğer geçerli sonuç +1. Hamle eşitse süreye
+            bakılır.
           </p>
           <p>
             <b>Katılım:</b> sohbet, anı, emoji, özel soru ve ortak görevleri
