@@ -1,0 +1,26 @@
+{
+  "name": "Aramızda — Uzak Mesafe Çift Oyunu",
+  "short_name": "Aramızda",
+  "description": "İki ayrı telefondan aynı özel odaya bağlanın; testler, kartlar ve ortak görevlerle mesafeyi oyuna dönüştürün.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#082321",
+  "theme_color": "#102f2d",
+  "lang": "tr",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -5,13 +5,19 @@ import test from "node:test";
 const projectRoot = new URL("../", import.meta.url);
 
 test("ships the complete Aramızda experience instead of the starter", async () => {
-  const [page, layout, packageJson, faviconIco, favicon] = await Promise.all([
-    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../package.json", import.meta.url), "utf8"),
-    readFile(new URL("../public/favicon.ico", import.meta.url), "utf8"),
-    readFile(new URL("../public/favicon.svg", import.meta.url), "utf8"),
-  ]);
+  const [page, layout, styles, packageJson, faviconIco, favicon, manifest] =
+    await Promise.all([
+      readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+      readFile(new URL("../package.json", import.meta.url), "utf8"),
+      readFile(new URL("../public/favicon.ico", import.meta.url)),
+      readFile(new URL("../public/favicon.svg", import.meta.url), "utf8"),
+      readFile(
+        new URL("../public/manifest.webmanifest", import.meta.url),
+        "utf8",
+      ),
+    ]);
 
   assert.match(page, /Arada mesafe var\./);
   assert.match(page, /Finalde açılacak gizli mesaj/);
@@ -22,8 +28,16 @@ test("ships the complete Aramızda experience instead of the starter", async () 
   assert.doesNotMatch(layout, /Starter Project|codex-preview/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   assert.match(layout, /favicon\.svg/);
-  assert.match(faviconIco, /#FF7266/);
+  assert.match(layout, /favicon-32x32\.png/);
+  assert.match(layout, /manifest\.webmanifest/);
+  assert.doesNotMatch(layout, /next\/font/);
+  assert.match(styles, /\/fonts\/fraunces-latin-ext\.woff2/);
+  assert.match(styles, /\/fonts\/manrope-latin-ext\.woff2/);
+  assert.equal(faviconIco.readUInt16LE(2), 1);
+  assert.equal(faviconIco.readUInt16LE(4), 1);
+  assert.equal(faviconIco.subarray(22, 30).toString("hex"), "89504e470d0a1a0a");
   assert.match(favicon, /#FF7266/);
+  assert.match(manifest, /"display": "standalone"/);
 
   await assert.rejects(access(new URL("app/_sites-preview", projectRoot)));
 });

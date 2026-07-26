@@ -1,57 +1,74 @@
 import type { Metadata } from "next";
-import { Fraunces, Manrope } from "next/font/google";
-import { headers } from "next/headers";
 import "./globals.css";
 
-const display = Fraunces({
-  variable: "--font-display",
-  subsets: ["latin"],
-});
+const siteUrl = new URL(
+  "https://aramizda-iki-kalp.melih-02031.chatgpt.site",
+);
+const title = "Aramızda — Uzak Mesafe Çift Oyunu";
+const description =
+  "İki ayrı telefondan aynı özel odaya bağlanın; testler, kartlar ve ortak görevlerle mesafeyi oyuna dönüştürün.";
 
-const sans = Manrope({
-  variable: "--font-sans",
-  subsets: ["latin", "latin-ext"],
-});
-
-export async function generateMetadata(): Promise<Metadata> {
-  const headerList = await headers();
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
-  const protocol = headerList.get("x-forwarded-proto") ?? "https";
-  const origin = host ? `${protocol}://${host}` : "https://aramizda.example";
-  const title = "Aramızda — Uzak Mesafe Çift Oyunu";
-  const description =
-    "İki ayrı telefondan aynı özel odaya bağlanın; testler, kartlar ve ortak görevlerle mesafeyi oyuna dönüştürün.";
-
-  return {
-    title,
+export const metadata: Metadata = {
+  metadataBase: siteUrl,
+  title,
+  description,
+  alternates: {
+    canonical: "/",
+  },
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32", type: "image/x-icon" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [
+      {
+        url: "/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
+  openGraph: {
     description,
-    icons: {
-      icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
-      shortcut: "/favicon.svg",
-      apple: "/favicon.svg",
-    },
-    openGraph: {
-      title,
-      description,
-      type: "website",
-      locale: "tr_TR",
-      images: [
-        {
-          url: `${origin}/og.png`,
-          width: 1672,
-          height: 941,
-          alt: "Arada mesafe var. Aramızda değil.",
-        },
-      ],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description,
-      images: [`${origin}/og.png`],
-    },
-  };
-}
+    images: [
+      {
+        url: "/og.png",
+        width: 1672,
+        height: 941,
+        alt: "Arada mesafe var. Aramızda değil.",
+      },
+    ],
+    locale: "tr_TR",
+    title,
+    type: "website",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    description,
+    images: ["/og.png"],
+    title,
+  },
+};
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  name: "Aramızda",
+  url: siteUrl.toString(),
+  description,
+  inLanguage: "tr",
+  gamePlatform: "Web browser",
+  playMode: "MultiPlayer",
+  numberOfPlayers: {
+    "@type": "QuantitativeValue",
+    value: 2,
+  },
+  image: new URL("/og.png", siteUrl).toString(),
+};
 
 export default function RootLayout({
   children,
@@ -60,7 +77,20 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="tr">
-      <body className={`${display.variable} ${sans.variable}`}>{children}</body>
+      <body>
+        <script
+          id="aramizda-structured-data"
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        />
+        <noscript>
+          <div className="noscript-banner" role="status">
+            Aramızda iki telefon arasında canlı çalışır. Oyuna devam etmek için
+            tarayıcınızda JavaScript&apos;i etkinleştirin.
+          </div>
+        </noscript>
+        {children}
+      </body>
     </html>
   );
 }
