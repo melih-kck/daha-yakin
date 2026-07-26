@@ -2,7 +2,7 @@ import {
   ensureSchema,
   findRoom,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../db/room-store";
 import {
   getDefaultModesForMood,
@@ -141,7 +141,25 @@ export async function POST(request: Request) {
       ),
     ]);
 
-    const state = await getRoomState(code, playerId);
+    const state = await getRoomStateForRoom(
+      {
+        id: roomId,
+        code,
+        host_player_id: playerId,
+        final_message: finalMessage,
+        final_goal: finalGoal,
+        game_mood: mood,
+        mode_pool: JSON.stringify(modePool),
+        play_style: playStyle,
+        night_pack: nightPack,
+        custom_pack_name: customPackName,
+        game_start_round: 1,
+        current_round_id: null,
+        pending_rematch_mode: null,
+        pending_rematch_requested_by: null,
+      },
+      playerId,
+    );
     return Response.json(
       { code, playerId, playerName: name, resumeToken, state },
       { status: 201 },

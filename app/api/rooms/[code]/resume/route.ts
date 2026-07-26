@@ -2,7 +2,7 @@ import {
   ensureSchema,
   findRoom,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 
 type ResumePlayer = {
@@ -53,7 +53,7 @@ export async function POST(
       );
     }
 
-    const state = await getRoomState(code, player.id);
+    const state = await getRoomStateForRoom(room, player.id);
     return Response.json({
       code,
       playerId: player.id,

@@ -2,7 +2,7 @@ import {
   ensureSchema,
   findRoom,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 
 export async function POST(
@@ -28,15 +28,24 @@ export async function POST(
 
     const db = getRawDb();
     const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
-    const completed = await db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM rounds r
-         WHERE r.room_id = ?
-           AND r.round_number >= ?
-           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
-      )
-      .bind(room.id, gameStartRound)
-      .first<{ count: number }>();
+    const readResults = await db.batch([
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM rounds r
+           WHERE r.room_id = ?
+             AND r.round_number >= ?
+             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+        )
+        .bind(room.id, gameStartRound),
+      db
+        .prepare(
+          "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
+        )
+        .bind(room.id),
+    ]);
+    const completed = readResults[0]?.results?.[0] as
+      | { count: number }
+      | undefined;
 
     if (Number(completed?.count ?? 0) < Number(room.final_goal ?? 8)) {
       return Response.json(
@@ -45,12 +54,9 @@ export async function POST(
       );
     }
 
-    const lastRound = await db
-      .prepare(
-        "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
-      )
-      .bind(room.id)
-      .first<{ number: number }>();
+    const lastRound = readResults[1]?.results?.[0] as
+      | { number: number }
+      | undefined;
     const nextGameStart = Number(lastRound?.number ?? 0) + 1;
 
     await db
@@ -66,7 +72,16 @@ export async function POST(
       .bind(nextGameStart, room.id)
       .run();
 
-    const state = await getRoomState(code, payload.playerId);
+    const state = await getRoomStateForRoom(
+      {
+        ...room,
+        current_round_id: null,
+        game_start_round: nextGameStart,
+        pending_rematch_mode: null,
+        pending_rematch_requested_by: null,
+      },
+      payload.playerId,
+    );
     return Response.json({ ok: true, state });
   } catch (error) {
     return Response.json(

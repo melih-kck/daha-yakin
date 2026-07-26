@@ -23,7 +23,7 @@ import {
 export const DEFAULT_FINAL_GOAL = 8;
 const DEFAULT_MODE_POOL_JSON = JSON.stringify(BUILT_IN_GAME_MODES);
 
-type RoomRow = {
+export type RoomRow = {
   id: string;
   code: string;
   host_player_id: string;
@@ -323,10 +323,16 @@ export async function getPlayers(roomId: string) {
 }
 
 export async function getRoomState(code: string, viewerId?: string | null) {
-  const db = database();
   const room = await findRoom(code);
   if (!room) return null;
+  return getRoomStateForRoom(room, viewerId);
+}
 
+export async function getRoomStateForRoom(
+  room: RoomRow,
+  viewerId?: string | null,
+) {
+  const db = database();
   const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
   const finalGoal = room.final_goal ?? DEFAULT_FINAL_GOAL;
   const modePool = parseModePool(room.mode_pool);

@@ -3,7 +3,7 @@ import {
   findRoom,
   getPlayers,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 import {
   BUILT_IN_GAME_MODES,
@@ -76,7 +76,10 @@ export async function POST(
         .bind(JSON.stringify(nextPool), room.id),
     ]);
 
-    const state = await getRoomState(code, payload.playerId);
+    const state = await getRoomStateForRoom(
+      { ...room, mode_pool: JSON.stringify(nextPool) },
+      payload.playerId,
+    );
     return Response.json(
       { count: Number(count?.count ?? 0) + 1, state },
       { status: 201 },

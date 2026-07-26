@@ -3,7 +3,7 @@ import {
   findRoom,
   getPlayers,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 import { isGameMode } from "../../../../../lib/game-bank";
 import {
@@ -37,16 +37,18 @@ export async function POST(
         { status: 400 },
       );
     }
-    const respondWithState = async (result: Record<string, unknown>) =>
-      Response.json({
-        ...result,
-        state: await getRoomState(code, payload.playerId),
-      });
-
     const room = await findRoom(code);
     if (!room) {
       return Response.json({ error: "Oda bulunamadı." }, { status: 404 });
     }
+    const respondWithState = async (
+      result: Record<string, unknown>,
+      roomForState = room,
+    ) =>
+      Response.json({
+        ...result,
+        state: await getRoomStateForRoom(roomForState, payload.playerId),
+      });
     if (room.play_style !== "rekabetci") {
       return Response.json(
         { error: "Jokerler yalnızca rekabetçi maçlarda kullanılabilir." },
@@ -154,7 +156,15 @@ export async function POST(
           )
           .bind(room.id),
       ]);
-      return respondWithState({ ok: true, changedGame: true });
+      return respondWithState(
+        { ok: true, changedGame: true },
+        {
+          ...room,
+          current_round_id: null,
+          pending_rematch_mode: null,
+          pending_rematch_requested_by: null,
+        },
+      );
     }
 
     if (payload.jokerType === "rematch") {
@@ -205,7 +215,14 @@ export async function POST(
           )
           .bind(activeRound.type, payload.playerId, room.id),
       ]);
-      return respondWithState({ ok: true, rematchMode: activeRound.type });
+      return respondWithState(
+        { ok: true, rematchMode: activeRound.type },
+        {
+          ...room,
+          pending_rematch_mode: activeRound.type,
+          pending_rematch_requested_by: payload.playerId,
+        },
+      );
     }
 
     if (!activeRound || playerHasResponded || responseCount >= 2) {

@@ -1,9 +1,8 @@
 import {
   ensureSchema,
   findRoom,
-  getPlayers,
   getRawDb,
-  getRoomState,
+  getRoomStateForRoom,
 } from "../../../../../db/room-store";
 import {
   BUILT_IN_GAME_MODES,
@@ -32,16 +31,6 @@ export async function POST(
     if (!room) {
       return Response.json({ error: "Oda bulunamadı." }, { status: 404 });
     }
-    const players = await getPlayers(room.id);
-    if (
-      players.length !== 2 ||
-      !players.some((player) => player.id === payload.playerId)
-    ) {
-      return Response.json(
-        { error: "Yeni tur için iki oyuncu da odada olmalı." },
-        { status: 400 },
-      );
-    }
     if (payload.playerId !== room.host_player_id) {
       return Response.json(
         { error: "Oyun türünü ve yeni turu yalnızca oda sahibi seçebilir." },
@@ -51,15 +40,64 @@ export async function POST(
 
     const db = getRawDb();
     const gameStartRound = Math.max(1, Number(room.game_start_round ?? 1));
-    const completed = await db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM rounds r
-         WHERE r.room_id = ?
-           AND r.round_number >= ?
-           AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
-      )
-      .bind(room.id, gameStartRound)
-      .first<{ count: number }>();
+    const readResults = await db.batch([
+      db
+        .prepare(
+          "SELECT id, room_id, name, slot, resume_token FROM players WHERE room_id = ? ORDER BY slot",
+        )
+        .bind(room.id),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM rounds r
+           WHERE r.room_id = ?
+             AND r.round_number >= ?
+             AND (SELECT COUNT(*) FROM responses x WHERE x.round_id = r.id) >= 2`,
+        )
+        .bind(room.id, gameStartRound),
+      room.current_round_id
+        ? db
+            .prepare(
+              "SELECT COUNT(*) AS count FROM responses WHERE round_id = ?",
+            )
+            .bind(room.current_round_id)
+        : db.prepare("SELECT 2 AS count"),
+      db
+        .prepare(
+          `SELECT prompt, type FROM rounds
+           WHERE room_id = ? AND round_number >= ?
+           ORDER BY id ASC`,
+        )
+        .bind(room.id, gameStartRound),
+      db
+        .prepare(
+          "SELECT kind, prompt FROM custom_cards WHERE room_id = ? ORDER BY id ASC",
+        )
+        .bind(room.id),
+      db
+        .prepare(
+          "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
+        )
+        .bind(room.id),
+    ]);
+    const players = (readResults[0]?.results ?? []) as Array<{
+      id: string;
+      room_id: string;
+      name: string;
+      slot: number;
+      resume_token: string | null;
+    }>;
+    if (
+      players.length !== 2 ||
+      !players.some((player) => player.id === payload.playerId)
+    ) {
+      return Response.json(
+        { error: "Yeni tur için iki oyuncu da odada olmalı." },
+        { status: 400 },
+      );
+    }
+    const completed = readResults[1]?.results?.[0] as
+      | { count: number }
+      | undefined;
     if (Number(completed?.count ?? 0) >= Number(room.final_goal ?? 8)) {
       return Response.json(
         {
@@ -71,10 +109,9 @@ export async function POST(
     }
 
     if (room.current_round_id) {
-      const responseCount = await db
-        .prepare("SELECT COUNT(*) AS count FROM responses WHERE round_id = ?")
-        .bind(room.current_round_id)
-        .first<{ count: number }>();
+      const responseCount = readResults[2]?.results?.[0] as
+        | { count: number }
+        | undefined;
       if (Number(responseCount?.count ?? 0) < 2) {
         return Response.json(
           { error: "Önce açık turu birlikte tamamlayın." },
@@ -91,14 +128,12 @@ export async function POST(
         { status: 400 },
       );
     }
-    const used = await db
-      .prepare(
-        `SELECT prompt, type FROM rounds
-         WHERE room_id = ? AND round_number >= ?
-         ORDER BY id ASC`,
-      )
-      .bind(room.id, gameStartRound)
-      .all<{ prompt: string; type: string }>();
+    const used = {
+      results: (readResults[3]?.results ?? []) as Array<{
+        prompt: string;
+        type: string;
+      }>,
+    };
     const playedModes = used.results
       .map((row) => row.type)
       .filter(isGameMode);
@@ -107,12 +142,12 @@ export async function POST(
       : chooseRandomMode(modePool, playedModes);
     let card: GameCard;
     if (mode === "ozel") {
-      const customCards = await db
-        .prepare(
-          "SELECT kind, prompt FROM custom_cards WHERE room_id = ? ORDER BY id ASC",
-        )
-        .bind(room.id)
-        .all<{ kind: string; prompt: string }>();
+      const customCards = {
+        results: (readResults[4]?.results ?? []) as Array<{
+          kind: string;
+          prompt: string;
+        }>,
+      };
       if (!customCards.results.length) {
         return Response.json(
           { error: "Özel pakette henüz oynanacak kart yok." },
@@ -149,12 +184,9 @@ export async function POST(
       card.inputType === "players"
         ? playerChoiceOptions(players)
         : card.options ?? [];
-    const lastRound = await db
-      .prepare(
-        "SELECT COALESCE(MAX(round_number), 0) AS number FROM rounds WHERE room_id = ?",
-      )
-      .bind(room.id)
-      .first<{ number: number }>();
+    const lastRound = readResults[5]?.results?.[0] as
+      | { number: number }
+      | undefined;
     const roundNumber = Number(lastRound?.number ?? 0) + 1;
     const targetPlayer =
       mode === "tahmin" ||
@@ -164,39 +196,51 @@ export async function POST(
         ? players[(roundNumber + 1) % 2]
         : null;
 
-    const insert = await db
-      .prepare(
-        `INSERT INTO rounds
-          (room_id, round_number, type, title, prompt, input_type, options_json, target_player_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         RETURNING id`,
-      )
-      .bind(
-        room.id,
-        roundNumber,
-        card.type,
-        card.title,
-        card.prompt,
-        card.inputType,
-        JSON.stringify(options),
-        targetPlayer?.id ?? null,
-      )
-      .first<{ id: number }>();
+    const writeResults = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO rounds
+            (room_id, round_number, type, title, prompt, input_type, options_json, target_player_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           RETURNING id`,
+        )
+        .bind(
+          room.id,
+          roundNumber,
+          card.type,
+          card.title,
+          card.prompt,
+          card.inputType,
+          JSON.stringify(options),
+          targetPlayer?.id ?? null,
+        ),
+      db
+        .prepare(
+          `UPDATE rooms
+           SET current_round_id = (
+                 SELECT MAX(id) FROM rounds WHERE room_id = ?
+               ),
+               pending_rematch_mode = NULL,
+               pending_rematch_requested_by = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+        )
+        .bind(room.id, room.id),
+    ]);
+    const insert = writeResults[0]?.results?.[0] as
+      | { id: number }
+      | undefined;
 
     if (!insert?.id) throw new Error("Tur kaydedilemedi.");
-    await db
-      .prepare(
-        `UPDATE rooms
-         SET current_round_id = ?,
-             pending_rematch_mode = NULL,
-             pending_rematch_requested_by = NULL,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-      )
-      .bind(insert.id, room.id)
-      .run();
-
-    const state = await getRoomState(code, payload.playerId);
+    const state = await getRoomStateForRoom(
+      {
+        ...room,
+        current_round_id: insert.id,
+        pending_rematch_mode: null,
+        pending_rematch_requested_by: null,
+      },
+      payload.playerId,
+    );
     return Response.json({ roundId: insert.id, state }, { status: 201 });
   } catch (error) {
     return Response.json(
