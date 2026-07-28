@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 
-const baseUrl = process.env.ARAMIZDA_TEST_URL ?? "http://localhost:4187";
+const baseUrl =
+  process.env.DAHA_YAKIN_TEST_URL ??
+  process.env.ARAMIZDA_TEST_URL ??
+  "http://localhost:4187";
 
 async function request(path, init) {
   const response = await fetch(`${baseUrl}${path}`, init);

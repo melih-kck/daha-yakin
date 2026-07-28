@@ -1262,10 +1262,10 @@ export default function Home() {
   async function shareRoom() {
     if (!roomState) return;
     const shareUrl = `${window.location.origin}${window.location.pathname}?oda=${roomState.room.code}`;
-    const text = `Aramızda'daki odamıza gel: ${roomState.room.code}`;
+    const text = `Daha Yakın'daki odamıza gel: ${roomState.room.code}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: "Aramızda", text, url: shareUrl });
+        await navigator.share({ title: "Daha Yakın", text, url: shareUrl });
       } else {
         await navigator.clipboard.writeText(`${text}\n${shareUrl}`);
         setCopied(true);
@@ -1387,11 +1387,11 @@ export default function Home() {
         <div className="ambient ambient-one" />
         <div className="ambient ambient-two" />
         <nav className="brand-row">
-          <a className="brand" href="#" aria-label="Aramızda ana sayfa">
-            aramızda<span>.</span>
+          <a className="brand" href="#" aria-label="Daha Yakın ana sayfa">
+            daha yakın<span>.</span>
           </a>
           <span className="distance-pill">
-            <i /> iki kalp, tek oda
+            <i /> iki ekran, bir biz
           </span>
         </nav>
 
@@ -1403,7 +1403,7 @@ export default function Home() {
           <h1>
             Arada mesafe var.
             <br />
-            <em>Aramızda değil.</em>
+            <em>Biz daha yakınız.</em>
           </h1>
           <p className="hero-copy">
             İki ayrı telefondan aynı odaya bağlanın. Tahmin edin, anlatın,
@@ -1895,7 +1895,7 @@ export default function Home() {
       <div className="noise" />
       <header className="game-header">
         <a className="brand" href="#" onClick={(event) => event.preventDefault()}>
-          aramızda<span>.</span>
+          daha yakın<span>.</span>
         </a>
         <div className="room-chip">
           ODA <b>{roomState.room.code}</b>

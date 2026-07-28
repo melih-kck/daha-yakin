@@ -4,7 +4,7 @@ import "./globals.css";
 const siteUrl = new URL(
   "https://aramizda-iki-kalp.melih-02031.chatgpt.site",
 );
-const title = "Aramızda — Uzak Mesafe Çift Oyunu";
+const title = "Daha Yakın — Uzak Mesafe Çift Oyunu";
 const description =
   "İki ayrı telefondan aynı özel odaya bağlanın; testler, kartlar ve ortak görevlerle mesafeyi oyuna dönüştürün.";
 
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
         url: "/og.png",
         width: 1672,
         height: 941,
-        alt: "Arada mesafe var. Aramızda değil.",
+        alt: "Arada mesafe var. Biz daha yakınız.",
       },
     ],
     locale: "tr_TR",
@@ -57,7 +57,7 @@ export const metadata: Metadata = {
 const structuredData = {
   "@context": "https://schema.org",
   "@type": "VideoGame",
-  name: "Aramızda",
+  name: "Daha Yakın",
   url: siteUrl.toString(),
   description,
   inLanguage: "tr",
@@ -109,14 +109,14 @@ export default function RootLayout({
       </head>
       <body>
         <script
-          id="aramizda-structured-data"
+          id="daha-yakin-structured-data"
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
         />
         <noscript>
           <div className="noscript-banner" role="status">
-            Aramızda iki telefon arasında canlı çalışır. Oyuna devam etmek için
-            tarayıcınızda JavaScript&apos;i etkinleştirin.
+            Daha Yakın, iki telefon arasında canlı çalışır. Oyuna devam etmek
+            için tarayıcınızda JavaScript&apos;i etkinleştirin.
           </div>
         </noscript>
         {children}

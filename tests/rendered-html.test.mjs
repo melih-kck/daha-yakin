@@ -4,7 +4,7 @@ import test from "node:test";
 
 const projectRoot = new URL("../", import.meta.url);
 
-test("ships the complete Aramızda experience instead of the starter", async () => {
+test("ships the complete Daha Yakın experience instead of the starter", async () => {
   const [page, layout, styles, packageJson, faviconIco, favicon, manifest] =
     await Promise.all([
       readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
