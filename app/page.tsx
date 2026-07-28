@@ -1034,6 +1034,50 @@ export default function Home() {
     }
   }
 
+  async function deleteRoom() {
+    if (!session || session.playerId !== roomState?.room.hostPlayerId) {
+      setError("Odayı yalnızca oda sahibi silebilir.");
+      return;
+    }
+    const token = roomState.room.resumeToken || session.resumeToken;
+    if (!token) {
+      setError("Oda silme doğrulaması hazırlanamadı.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Bu oda, cevaplar, özel kartlar ve oyun geçmişi kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?",
+      )
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/rooms/${session.code}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: session.playerId,
+          resumeToken: token,
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || "Oda silinemedi.");
+      }
+      leaveRoom();
+      window.localStorage.removeItem(RECENT_SESSION_KEY);
+      setRecentSession(null);
+      setNotice("Oda ve tüm oyun verileri kalıcı olarak silindi.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Oda silinemedi.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function activateJoker(
     jokerType: JokerType,
     prediction?: string,
@@ -1731,6 +1775,11 @@ export default function Home() {
               <button className="primary-button full" disabled={busy}>
                 {busy ? "Oda hazırlanıyor…" : "Özel odayı oluştur"}
               </button>
+              <p className="privacy-note">
+                Oda oluşturarak{" "}
+                <a href="/gizlilik">gizlilik ve kullanım bilgilerini</a>{" "}
+                kabul etmiş olursun.
+              </p>
             </form>
           )}
 
@@ -1856,6 +1905,11 @@ export default function Home() {
             <p>birlikte tur</p>
           </div>
         </section>
+        <footer className="landing-footer">
+          <a href="/gizlilik">Gizlilik ve kullanım</a>
+          <span>·</span>
+          <small>Etkin olmayan odalar 30 gün sonra temizlenir.</small>
+        </footer>
       </main>
     );
   }
@@ -2035,6 +2089,7 @@ export default function Home() {
           isHost={isHost}
           onNewGame={startNewGame}
           onExit={leaveRoom}
+          onDelete={deleteRoom}
           busy={busy}
         />
       ) : round && !round.revealed ? (
@@ -2597,6 +2652,7 @@ export default function Home() {
           isHost={isHost}
           onNewGame={startNewGame}
           onExit={leaveRoom}
+          onDelete={deleteRoom}
           busy={busy}
         />
       ) : (
@@ -4200,6 +4256,7 @@ function FinalReveal({
   isHost,
   onNewGame,
   onExit,
+  onDelete,
   busy,
   compact = false,
 }: {
@@ -4211,6 +4268,7 @@ function FinalReveal({
   isHost: boolean;
   onNewGame: () => void;
   onExit: () => void;
+  onDelete: () => void;
   busy: boolean;
   compact?: boolean;
 }) {
@@ -4297,6 +4355,13 @@ function FinalReveal({
                 Yeni oyunda tur ve puan ilerlemesi sıfırlanır; ortak
                 hikâyeniz korunur.
               </small>
+              <button
+                className="final-delete-button"
+                disabled={busy}
+                onClick={onDelete}
+              >
+                Odayı ve tüm verileri kalıcı olarak sil
+              </button>
             </>
           ) : (
             <>

@@ -3,6 +3,7 @@ import {
   findRoom,
   getRawDb,
   getRoomStateForRoom,
+  recordUsageMetric,
 } from "../../../db/room-store";
 import {
   getDefaultModesForMood,
@@ -140,6 +141,7 @@ export async function POST(request: Request) {
           .bind(roomId, playerId, card.kind, card.prompt),
       ),
     ]);
+    await recordUsageMetric("rooms_created");
 
     const state = await getRoomStateForRoom(
       {

@@ -24,6 +24,15 @@ import {
 
 export const DEFAULT_FINAL_GOAL = 8;
 const DEFAULT_MODE_POOL_JSON = JSON.stringify(BUILT_IN_GAME_MODES);
+const ROOM_RETENTION_DAYS = 30;
+const METRIC_RETENTION_DAYS = 365;
+
+export type UsageMetric =
+  | "rooms_created"
+  | "rooms_joined"
+  | "rounds_started"
+  | "new_games_started"
+  | "rooms_deleted";
 
 export type RoomRow = {
   id: string;
@@ -129,10 +138,12 @@ async function verifyOrInitializeSchema() {
       db.prepare("SELECT id FROM joker_uses LIMIT 0"),
       db.prepare("SELECT id FROM round_reviews LIMIT 0"),
       db.prepare("SELECT id FROM word_chain_entries LIMIT 0"),
+      db.prepare("SELECT metric FROM usage_metrics LIMIT 0"),
     ]);
   } catch {
     await initializeSchema();
   }
+  await pruneExpiredData(db);
 }
 
 async function initializeSchema() {
@@ -229,6 +240,12 @@ async function initializeSchema() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(room_id, player_id, game_start_round, joker_type)
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS usage_metrics (
+      day TEXT NOT NULL,
+      metric TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(day, metric)
+    )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS players_room_idx ON players(room_id)",
     ),
@@ -247,6 +264,9 @@ async function initializeSchema() {
     ),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS word_chain_entries_room_round_idx ON word_chain_entries(room_id, round_id)",
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS rooms_updated_at_idx ON rooms(updated_at)",
     ),
   ]);
 
@@ -351,8 +371,104 @@ async function initializeSchema() {
   }
 }
 
+async function pruneExpiredData(db: ReturnType<typeof database>) {
+  const roomCutoff = `datetime('now', '-${ROOM_RETENTION_DAYS} days')`;
+  await db.batch([
+    db.prepare(
+      `DELETE FROM responses
+       WHERE round_id IN (
+         SELECT round.id
+         FROM rounds round
+         JOIN rooms room ON room.id = round.room_id
+         WHERE datetime(room.updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM round_reviews
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM word_chain_entries
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM joker_uses
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM custom_cards
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM rounds
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM players
+       WHERE room_id IN (
+         SELECT id FROM rooms WHERE datetime(updated_at) < ${roomCutoff}
+       )`,
+    ),
+    db.prepare(
+      `DELETE FROM rooms WHERE datetime(updated_at) < ${roomCutoff}`,
+    ),
+    db.prepare(
+      `DELETE FROM usage_metrics
+       WHERE date(day) < date('now', '-${METRIC_RETENTION_DAYS} days')`,
+    ),
+  ]);
+}
+
 export function getRawDb() {
   return database();
+}
+
+export async function recordUsageMetric(metric: UsageMetric) {
+  try {
+    await database()
+      .prepare(
+        `INSERT INTO usage_metrics (day, metric, count)
+         VALUES (date('now'), ?, 1)
+         ON CONFLICT(day, metric)
+         DO UPDATE SET count = count + 1`,
+      )
+      .bind(metric)
+      .run();
+  } catch (error) {
+    console.warn(
+      "Anonymous usage metric could not be recorded.",
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
+export async function deleteRoomData(roomId: string) {
+  const db = database();
+  await db.batch([
+    db
+      .prepare(
+        `DELETE FROM responses
+         WHERE round_id IN (SELECT id FROM rounds WHERE room_id = ?)`,
+      )
+      .bind(roomId),
+    db.prepare("DELETE FROM round_reviews WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM word_chain_entries WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM joker_uses WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM custom_cards WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM rounds WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM players WHERE room_id = ?").bind(roomId),
+    db.prepare("DELETE FROM rooms WHERE id = ?").bind(roomId),
+  ]);
 }
 
 export async function findRoom(code: string) {

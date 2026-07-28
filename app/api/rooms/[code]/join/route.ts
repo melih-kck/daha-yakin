@@ -4,6 +4,7 @@ import {
   getPlayers,
   getRawDb,
   getRoomStateForRoom,
+  recordUsageMetric,
 } from "../../../../../db/room-store";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -48,12 +49,20 @@ export async function POST(
 
     const playerId = crypto.randomUUID();
     const resumeToken = randomResumeToken();
-    await getRawDb()
-      .prepare(
-        "INSERT INTO players (id, room_id, name, slot, resume_token) VALUES (?, ?, ?, 2, ?)",
-      )
-      .bind(playerId, room.id, name, resumeToken)
-      .run();
+    const db = getRawDb();
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO players (id, room_id, name, slot, resume_token) VALUES (?, ?, ?, 2, ?)",
+        )
+        .bind(playerId, room.id, name, resumeToken),
+      db
+        .prepare(
+          "UPDATE rooms SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        )
+        .bind(room.id),
+    ]);
+    await recordUsageMetric("rooms_joined");
 
     const state = await getRoomStateForRoom(room, playerId);
     return Response.json(

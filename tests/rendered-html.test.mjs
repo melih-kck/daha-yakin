@@ -599,3 +599,31 @@ test("locks submitted answers and rejects invalid competitive choices", async ()
   assert.match(respondRoute, /ON CONFLICT\(round_id, player_id\) DO UPDATE/);
   assert.match(respondRoute, /SET answer = responses\.answer/);
 });
+
+test("ships privacy, retention, health and anonymous usage controls", async () => {
+  const [page, privacyPage, store, schema, roomRoute, healthRoute, statsRoute] =
+    await Promise.all([
+      readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/gizlilik/page.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../db/room-store.ts", import.meta.url), "utf8"),
+      readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+      readFile(
+        new URL("../app/api/rooms/[code]/route.ts", import.meta.url),
+        "utf8",
+      ),
+      readFile(new URL("../app/api/health/route.ts", import.meta.url), "utf8"),
+      readFile(new URL("../app/api/stats/route.ts", import.meta.url), "utf8"),
+    ]);
+
+  assert.match(page, /gizlilik ve kullanım bilgilerini/);
+  assert.match(page, /Odayı ve tüm verileri kalıcı olarak sil/);
+  assert.match(privacyPage, /30 gün/);
+  assert.match(privacyPage, /Anonim kullanım ölçümleri/);
+  assert.match(store, /const ROOM_RETENTION_DAYS = 30/);
+  assert.match(store, /export async function deleteRoomData/);
+  assert.match(schema, /export const usageMetrics/);
+  assert.match(roomRoute, /export async function DELETE/);
+  assert.match(roomRoute, /resumeToken/);
+  assert.match(healthRoute, /status: result\?\.ok === 1 \? "healthy"/);
+  assert.match(statsRoute, /No room codes, names, answers or device identifiers/);
+});

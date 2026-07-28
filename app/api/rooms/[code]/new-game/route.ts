@@ -3,6 +3,7 @@ import {
   findRoom,
   getRawDb,
   getRoomStateForRoom,
+  recordUsageMetric,
 } from "../../../../../db/room-store";
 
 export async function POST(
@@ -75,6 +76,7 @@ export async function POST(
       )
       .bind(nextGameStart, room.id)
       .run();
+    await recordUsageMetric("new_games_started");
 
     const state = await getRoomStateForRoom(
       {

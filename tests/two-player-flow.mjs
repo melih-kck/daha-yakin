@@ -48,6 +48,7 @@ async function createPair(mode, finalGoal = 4) {
     code: created.code,
     hostId: created.playerId,
     guestId: joined.playerId,
+    hostResumeToken: created.resumeToken,
   };
 }
 
@@ -264,11 +265,54 @@ async function testNoEarlyRepeats() {
   assert.equal(completed.room.finalUnlocked, true);
 }
 
+async function testHealthMetricsAndPermanentDeletion() {
+  const health = await request("/api/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.data.status, "healthy");
+
+  const stats = await request("/api/stats");
+  assert.equal(stats.status, 200);
+  assert.equal(stats.data.periodDays, 30);
+  assert.equal(typeof stats.data.events.rooms_created, "number");
+  assert.equal(
+    stats.data.privacy,
+    "No room codes, names, answers or device identifiers.",
+  );
+
+  const pair = await createPair("uyum");
+  const blocked = await request(`/api/rooms/${pair.code}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: pair.guestId,
+      resumeToken: pair.hostResumeToken,
+    }),
+  });
+  assert.equal(blocked.status, 403);
+
+  const deleted = await request(`/api/rooms/${pair.code}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: pair.hostId,
+      resumeToken: pair.hostResumeToken,
+    }),
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.ok, true);
+
+  const missing = await request(
+    `/api/rooms/${pair.code}?playerId=${pair.hostId}`,
+  );
+  assert.equal(missing.status, 404);
+}
+
 await testPresenterMode("ciz_tahmin");
 await testPresenterMode("yasak_kelime");
 await testSecretTask();
 await testWordChain();
 await testMemory();
 await testNoEarlyRepeats();
+await testHealthMetricsAndPermanentDeletion();
 
-console.log("Two-player API flows passed: draw, taboo, secret task, word chain, memory, repeat prevention.");
+console.log("Two-player API flows passed: games, repeat prevention, health, metrics, permanent deletion.");

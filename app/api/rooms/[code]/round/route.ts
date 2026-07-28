@@ -1,6 +1,7 @@
 import {
   ensureSchema,
   getRawDb,
+  recordUsageMetric,
   type RoomRow,
 } from "../../../../../db/room-store";
 import {
@@ -311,6 +312,7 @@ export async function POST(
       | undefined;
 
     if (!insert?.id) throw new Error("Tur kaydedilemedi.");
+    await recordUsageMetric("rounds_started");
     const round = buildUnansweredRound({
       id: insert.id,
       roundNumber,

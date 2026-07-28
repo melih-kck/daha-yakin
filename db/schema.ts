@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  index,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const rooms = sqliteTable(
   "rooms",
@@ -27,7 +34,10 @@ export const rooms = sqliteTable(
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [uniqueIndex("rooms_code_unique").on(table.code)],
+  (table) => [
+    uniqueIndex("rooms_code_unique").on(table.code),
+    index("rooms_updated_at_idx").on(table.updatedAt),
+  ],
 );
 
 export const players = sqliteTable(
@@ -148,4 +158,14 @@ export const jokerUses = sqliteTable(
       table.jokerType,
     ),
   ],
+);
+
+export const usageMetrics = sqliteTable(
+  "usage_metrics",
+  {
+    day: text("day").notNull(),
+    metric: text("metric").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.metric] })],
 );
