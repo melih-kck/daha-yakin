@@ -93,9 +93,14 @@ type ActiveRound = {
     }>;
     nextPlayerId: string | null;
     nextPlayerName: string | null;
+    initialSeed: string;
     currentSeed: string;
     completed: boolean;
     totalLinks: number;
+    eliminatedPlayerId: string | null;
+    eliminatedPlayerName: string | null;
+    winnerPlayerId: string | null;
+    winnerPlayerName: string | null;
   } | null;
   memoryPairs: number | null;
   pointsAwarded: Record<string, number>;
@@ -327,7 +332,7 @@ const MODES: Array<{
     id: "kelime_zinciri",
     icon: "Aa",
     name: "Kelime Zinciri",
-    description: "Son harften yeni kelime üret; hızlı ve farklı olan öne geçsin.",
+    description: "Son harften devam et; süresi ilk dolan oyuncu elensin.",
     tone: "lime",
   },
   {
@@ -2176,6 +2181,9 @@ export default function Home() {
             ) : round.inputType === "word_chain" ? (
               <WordChainDuel
                 key={`${round.id}-${round.wordChain?.entries.length ?? 0}`}
+                initialSeed={
+                  round.wordChain?.initialSeed ?? round.options[0] ?? ""
+                }
                 seed={round.wordChain?.currentSeed ?? round.options[0] ?? ""}
                 entries={round.wordChain?.entries ?? []}
                 limitMs={
@@ -2506,19 +2514,18 @@ export default function Home() {
             </div>
           )}
           {round.type === "kelime_zinciri" && (
-            <div
-              className={`special-game-result ${
-                round.matched ? "matched" : "different"
-              }`}
-            >
+            <div className="special-game-result matched">
               <span>Aa</span>
               <div>
                 <strong>
-                  {round.matched
-                    ? "Dört geçerli halkayla zinciri tamamladınız."
-                    : "Zincir tamamlandı; geçerli halkalar puana dönüştü."}
+                  {round.wordChain?.winnerPlayerName ?? "Ayakta kalan oyuncu"}{" "}
+                  kelime düellosunu kazandı.
                 </strong>
-                <p>Her geçerli kelime onu bulan oyuncuya bir puan kazandırır.</p>
+                <p>
+                  {round.wordChain?.eliminatedPlayerName ?? "Diğer oyuncu"}{" "}
+                  süresi dolduğu için elendi · {round.wordChain?.totalLinks ?? 0}{" "}
+                  geçerli halka
+                </p>
               </div>
             </div>
           )}
@@ -2791,8 +2798,8 @@ function getRoundRule(round: ActiveRound, competitive: boolean) {
   }
   if (round.type === "kelime_zinciri") {
     return competitive
-      ? "Sırayla ikişer kelime yazın. Her geçerli halka 1 puan; bir kelime tekrar kullanılamaz."
-      : "Sırayla ikişer kelime yazın; her yeni kelime öncekinin son harfiyle başlamalı.";
+      ? "Sırayla devam edin; süresi ilk dolan elenir. Her geçerli kelime 1 puan, ayakta kalan oyuncu 2 bonus puan kazanır."
+      : "Sırayla devam edin; her kelime için 10 saniyeniz var. Süresi ilk dolan oyuncu elenir.";
   }
   if (round.type === "hafiza") {
     return competitive
@@ -2842,10 +2849,8 @@ function getRevealCopy(round: ActiveRound) {
   }
   if (round.type === "kelime_zinciri") {
     return {
-      kicker: "KELİME ZİNCİRİ TAMAMLANDI",
-      title: round.matched
-        ? "Dört geçerli halka birbirine bağlandı."
-        : "Süreye rağmen geçerli halkalar zincirde kaldı.",
+      kicker: "KELİME DÜELLOSU BİTTİ",
+      title: `${round.wordChain?.winnerPlayerName ?? "Ayakta kalan oyuncu"} kazandı.`,
     };
   }
   if (round.type === "hafiza") {
@@ -2926,12 +2931,14 @@ function getRevealCopy(round: ActiveRound) {
 }
 
 function WordChainDuel({
+  initialSeed,
   seed,
   entries,
   limitMs,
   disabled,
   onSubmit,
 }: {
+  initialSeed: string;
   seed: string;
   entries: NonNullable<ActiveRound["wordChain"]>["entries"];
   limitMs: number;
@@ -2950,11 +2957,17 @@ function WordChainDuel({
     .match(/[a-zçğıöşü]/gu);
   const requiredLetter = letters?.at(-1) ?? "";
   const normalizedWord = word.trim().toLocaleLowerCase("tr-TR");
+  const previouslyUsed = new Set([
+    initialSeed.trim().toLocaleLowerCase("tr-TR"),
+    ...entries
+      .filter((entry) => !entry.timedOut)
+      .map((entry) => entry.word.trim().toLocaleLowerCase("tr-TR")),
+  ]);
   const valid =
     normalizedWord.length >= 2 &&
     /^[a-zçğıöşü]+$/u.test(normalizedWord) &&
     normalizedWord.startsWith(requiredLetter) &&
-    normalizedWord !== seed.trim().toLocaleLowerCase("tr-TR");
+    !previouslyUsed.has(normalizedWord);
 
   useEffect(() => {
     onSubmitRef.current = onSubmit;
@@ -3026,8 +3039,8 @@ function WordChainDuel({
         disabled={disabled || locked}
       />
       <p>
-        Zincirde kullanılan bir kelime tekrar yazılamaz. Bu turda bir geçerli
-        kelime bir puandır.
+        Kelimeyi süren bitmeden gönder. Süren dolarsa elenirsin; zincir o anda
+        biter.
       </p>
       <button
         className="primary-button full"
@@ -3049,10 +3062,19 @@ function WordChainTimeline({
   currentSeed: string;
   compact?: boolean;
 }) {
+  const hiddenCount = compact ? Math.max(0, entries.length - 8) : 0;
+  const visibleEntries = hiddenCount ? entries.slice(-8) : entries;
   return (
     <div className={`word-chain-timeline ${compact ? "compact" : ""}`}>
+      {hiddenCount > 0 && (
+        <div className="word-chain-hidden-count">
+          <small>ÖNCEKİLER</small>
+          <strong>+{hiddenCount} halka</strong>
+          <span>…</span>
+        </div>
+      )}
       {entries.length ? (
-        entries.map((entry) => (
+        visibleEntries.map((entry) => (
           <div
             className={entry.timedOut ? "timed-out" : ""}
             key={`${entry.sequence}-${entry.playerId}`}
@@ -3084,7 +3106,7 @@ function WordChainWaiting({
 }) {
   return (
     <div className="word-chain-waiting">
-      <WordChainTimeline entries={entries} currentSeed={currentSeed} />
+      <WordChainTimeline entries={entries} currentSeed={currentSeed} compact />
       <span>Aa</span>
       <h3>{nextPlayerName ?? "Partnerin"} kelime düşünüyor…</h3>
       <p>Hamle gönderildiğinde sıra otomatik olarak sana geçecek.</p>

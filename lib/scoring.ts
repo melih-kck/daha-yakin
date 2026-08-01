@@ -150,12 +150,26 @@ export function calculateScores(
     }
 
     if (type === "kelime_zinciri") {
-      answers.forEach((answer) => {
+      const chainResults = answers.flatMap((answer) => {
         const result = parseWordChainResult(answer.answer);
-        if (result?.words.length) {
+        return result ? [{ answer, result }] : [];
+      });
+      chainResults.forEach(({ answer, result }) => {
+        if (result.words.length) {
           award(roundId, answer.player_id, result.words.length);
         }
       });
+      const eliminated = chainResults.find(({ result }) => result.timeouts > 0);
+      const winner = eliminated
+        ? chainResults.find(
+            ({ answer, result }) =>
+              answer.player_id !== eliminated.answer.player_id &&
+              result.timeouts === 0,
+          )
+        : null;
+      if (winner) {
+        award(roundId, winner.answer.player_id, 2);
+      }
       continue;
     }
 
@@ -265,7 +279,19 @@ export function calculateMatchAwards(
       row.type === "kelime_zinciri"
         ? parseWordChainResult(row.answer)
         : null;
-    return result && result.words.length && row.elapsed_ms !== null
+    const hasEliminatedOpponent = rows.some((candidate) => {
+      const candidateResult =
+        candidate.round_id === row.round_id &&
+        candidate.player_id !== row.player_id &&
+        candidate.type === "kelime_zinciri"
+          ? parseWordChainResult(candidate.answer)
+          : null;
+      return Boolean(candidateResult?.timeouts);
+    });
+    return result &&
+      result.timeouts === 0 &&
+      hasEliminatedOpponent &&
+      row.elapsed_ms !== null
       ? [{ row, result }]
       : [];
   });
@@ -290,7 +316,7 @@ export function calculateMatchAwards(
       icon: "Aa",
       title: "Kelime Ustası",
       playerIds: chainWinners.map((winner) => winner.row.player_id),
-      detail: `${chainWinners[0].result.words.join(" → ")} · ${bestChainLength} geçerli halka`,
+      detail: `${bestChainLength} geçerli kelime · düelloda ayakta kaldı`,
     });
   }
 

@@ -194,7 +194,7 @@ async function testWordChain() {
   const started = await startRound(pair, "kelime_zinciri");
   let roomState = await state(pair);
   const used = new Set();
-  for (let turn = 0; turn < 4; turn += 1) {
+  for (let turn = 0; turn < 6; turn += 1) {
     const chain = roomState.round.wordChain;
     const playerId = chain.nextPlayerId;
     assert.equal(
@@ -209,14 +209,34 @@ async function testWordChain() {
       elapsedMs: 900 + turn * 100,
     });
     roomState = result.state;
+    if (turn === 3) {
+      assert.equal(roomState.round.revealed, false);
+      assert.equal(roomState.round.wordChain.completed, false);
+      assert.equal(roomState.round.wordChain.entries.length, 4);
+      assert.equal(roomState.round.wordChain.nextPlayerId, pair.hostId);
+    }
   }
+  assert.equal(roomState.round.revealed, false);
+  assert.equal(roomState.round.wordChain.entries.length, 6);
+  const eliminated = roomState.round.wordChain.nextPlayerId;
+  assert.equal(eliminated, pair.hostId);
+  const timeout = await post(`/api/rooms/${pair.code}/chain`, {
+    playerId: eliminated,
+    roundId: started.round.id,
+    word: "Süre doldu",
+    elapsedMs: 10_000,
+  });
+  roomState = timeout.state;
   const revealed = await state(pair);
   assert.equal(revealed.round.revealed, true);
-  assert.equal(revealed.round.wordChain.entries.length, 4);
-  assert.equal(revealed.round.matched, true);
+  assert.equal(roomState.round.wordChain.completed, true);
+  assert.equal(revealed.round.wordChain.entries.length, 7);
+  assert.equal(revealed.round.wordChain.eliminatedPlayerId, pair.hostId);
+  assert.equal(revealed.round.wordChain.winnerPlayerId, pair.guestId);
+  assert.equal(revealed.round.wordChain.nextPlayerId, null);
   assert.deepEqual(scoresById(revealed), {
-    [pair.hostId]: 2,
-    [pair.guestId]: 2,
+    [pair.hostId]: 3,
+    [pair.guestId]: 5,
   });
 }
 

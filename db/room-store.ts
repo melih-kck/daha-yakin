@@ -805,9 +805,14 @@ export async function getRoomStateForRoom(
     }>;
     nextPlayerId: string | null;
     nextPlayerName: string | null;
+    initialSeed: string;
     currentSeed: string;
     completed: boolean;
     totalLinks: number;
+    eliminatedPlayerId: string | null;
+    eliminatedPlayerName: string | null;
+    winnerPlayerId: string | null;
+    winnerPlayerName: string | null;
   } | null = null;
   let memoryPairs: number | null = null;
   let roundAnswers = revealed
@@ -970,8 +975,15 @@ export async function getRoomStateForRoom(
       players.find(
         (player) => player.id === activeRound.target_player_id,
       ) ?? players[0];
+    const eliminatedEntry = wordChainRows.find((entry) => entry.timed_out);
+    const eliminatedPlayer = eliminatedEntry
+      ? players.find((player) => player.id === eliminatedEntry.player_id) ?? null
+      : null;
+    const winnerPlayer = eliminatedPlayer
+      ? players.find((player) => player.id !== eliminatedPlayer.id) ?? null
+      : null;
     const nextPlayer =
-      wordChainRows.length < 4 && players.length === 2
+      !eliminatedEntry && players.length === 2
         ? wordChainRows.length % 2 === 0
           ? startingPlayer
           : players.find((player) => player.id !== startingPlayer?.id) ?? null
@@ -992,9 +1004,14 @@ export async function getRoomStateForRoom(
       })),
       nextPlayerId: nextPlayer?.id ?? null,
       nextPlayerName: nextPlayer?.name ?? null,
+      initialSeed: rawOptions[0] ?? "",
       currentSeed,
-      completed: wordChainRows.length >= 4,
-      totalLinks: 4,
+      completed: Boolean(eliminatedEntry),
+      totalLinks: wordChainRows.filter((entry) => !entry.timed_out).length,
+      eliminatedPlayerId: eliminatedPlayer?.id ?? null,
+      eliminatedPlayerName: eliminatedPlayer?.name ?? null,
+      winnerPlayerId: winnerPlayer?.id ?? null,
+      winnerPlayerName: winnerPlayer?.name ?? null,
     };
     roundOptions = [currentSeed];
     if (!revealed) {
@@ -1002,19 +1019,20 @@ export async function getRoomStateForRoom(
         viewerId === nextPlayer?.id ? "word_chain" : "word_chain_waiting";
       roundPrompt =
         viewerId === nextPlayer?.id
-          ? `Sıra sende: “${currentSeed}” kelimesinin son harfiyle yeni bir kelime yaz.`
+          ? `Sıra sende: “${currentSeed}” kelimesinin son harfiyle devam et. Süren dolarsa elenirsin.`
           : `${nextPlayer?.name ?? "Partnerin"} zincire yeni kelimeyi ekliyor.`;
     } else {
       roundInputType = "word_chain_waiting";
-      roundMatched = wordChainRows.every((entry) => !entry.timed_out);
+      roundMatched = null;
       roundAnswers = answerRows.map((response) => {
         const result = parseWordChainResult(response.answer);
+        const isEliminated = response.player_id === eliminatedPlayer?.id;
         return {
           playerId: response.player_id,
           playerName: response.player_name,
-          answer: result?.words.length
-            ? result.words.join(" → ")
-            : "İki turda da süre doldu",
+          answer: `${result?.words.length ?? 0} geçerli kelime · ${
+            isEliminated ? "süresi doldu" : "kazandı"
+          }`,
         };
       });
     }

@@ -168,6 +168,10 @@ test("ships the synchronized word-chain and memory games", async () => {
   assert.match(chainRoute, /word_chain_entries/);
   assert.match(chainRoute, /sequenceNo/);
   assert.match(chainRoute, /isValidWordChainAnswer/);
+  assert.doesNotMatch(chainRoute, /entries\.length >= 4/);
+  assert.doesNotMatch(chainRoute, /updatedEntries\.length === 4/);
+  assert.match(chainRoute, /entry\.timed_out/);
+  assert.match(page, /süresi ilk dolan elenir/);
   assert.match(migration, /CREATE TABLE `word_chain_entries`/);
 });
 
@@ -438,7 +442,7 @@ test("scores every competitive round with consistent rules", async () => {
     }),
   ];
   const miniGameScores = calculateScores(players, miniGames);
-  assert.deepEqual(miniGameScores.byRound.get(30), { p1: 2, p2: 1 });
+  assert.deepEqual(miniGameScores.byRound.get(30), { p1: 4, p2: 1 });
   assert.deepEqual(miniGameScores.byRound.get(32), { p1: 2, p2: 1 });
   assert.deepEqual(miniGameScores.byRound.get(33), { p2: 2 });
   assert.deepEqual(
@@ -518,13 +522,19 @@ test("validates Turkish word chains and memory results", async () => {
   );
   assert.deepEqual(
     parseWordChainResult(
-      '{"words":["insan","nar"],"timeouts":0,"totalElapsedMs":2200}',
+      '{"words":["insan","nar","renk","kalp","papatya"],"timeouts":0,"totalElapsedMs":8200}',
     ),
     {
-      words: ["insan", "nar"],
+      words: ["insan", "nar", "renk", "kalp", "papatya"],
       timeouts: 0,
-      totalElapsedMs: 2200,
+      totalElapsedMs: 8200,
     },
+  );
+  assert.deepEqual(
+    parseWordChainResult(
+      '{"words":[],"timeouts":1,"totalElapsedMs":10000}',
+    ),
+    { words: [], timeouts: 1, totalElapsedMs: 10000 },
   );
   assert.equal(isCloseGuess("Gün batımı", "gün batım"), true);
   assert.equal(isCloseGuess("Kahve", "kahv"), true);

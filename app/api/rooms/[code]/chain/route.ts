@@ -118,8 +118,8 @@ export async function POST(
       );
     }
     const entries = await loadEntries(payload.roundId);
-    if (entries.length >= 4) {
-      await finalizeChain(payload.roundId, players);
+    if (entries.some((entry) => Boolean(entry.timed_out))) {
+      await finalizeChain(payload.roundId, players, entries);
       const state = await getRoomState(code, payload.playerId);
       return Response.json({ ok: true, state, locked: true });
     }
@@ -138,10 +138,10 @@ export async function POST(
       );
     }
 
-    const timeout = word === "Süre doldu";
     const limit =
       timedLimitMs("kelime_zinciri", Boolean(context.has_extra_time)) ??
       10_000;
+    const timeout = word === "Süre doldu" || (elapsedMs !== null && elapsedMs >= limit);
     const options = parseOptions(context.options_json);
     const seed =
       [...entries].reverse().find((entry) => !entry.timed_out)?.word ??
@@ -203,8 +203,8 @@ export async function POST(
         normalizeTurkishWord(lockedEntry.word) ===
           normalizeTurkishWord(timeout ? "Süre doldu" : normalizedWord)
       ) {
-        if (latestEntries.length >= 4) {
-          await finalizeChain(payload.roundId, players);
+        if (latestEntries.some((entry) => Boolean(entry.timed_out))) {
+          await finalizeChain(payload.roundId, players, latestEntries);
         }
         const state = await getRoomState(code, payload.playerId);
         return Response.json({ ok: true, state, locked: true });
@@ -216,7 +216,7 @@ export async function POST(
     }
 
     const updatedEntries = await loadEntries(payload.roundId);
-    if (updatedEntries.length === 4) {
+    if (updatedEntries.some((entry) => Boolean(entry.timed_out))) {
       await finalizeChain(payload.roundId, players, updatedEntries);
     }
 
@@ -242,7 +242,7 @@ async function finalizeChain(
 ) {
   const db = getRawDb();
   const entries = loadedEntries ?? (await loadEntries(roundId));
-  if (entries.length < 4) return;
+  if (!entries.some((entry) => Boolean(entry.timed_out))) return;
   const responseStatements = players.map((player) => {
     const turns = entries.filter(
       (entry) => entry.player_id === player.id,

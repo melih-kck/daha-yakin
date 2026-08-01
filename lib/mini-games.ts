@@ -37,23 +37,21 @@ export function parseWordChainResult(value: string): WordChainResult | null {
       timeouts?: unknown;
       totalElapsedMs?: unknown;
     };
-    const words = Array.isArray(parsed.words)
-      ? parsed.words
-          .filter((word): word is string => typeof word === "string")
-          .map(normalizeTurkishWord)
-          .filter(Boolean)
-          .slice(0, 2)
-      : [];
+    if (
+      !Array.isArray(parsed.words) ||
+      !parsed.words.every((word): word is string => typeof word === "string")
+    ) {
+      return null;
+    }
+    const words = parsed.words.map(normalizeTurkishWord).filter(Boolean);
     const timeouts = Number(parsed.timeouts);
     const totalElapsedMs = Number(parsed.totalElapsedMs);
     if (
       !Number.isInteger(timeouts) ||
       timeouts < 0 ||
-      timeouts > 2 ||
+      timeouts > 1 ||
       !Number.isFinite(totalElapsedMs) ||
-      totalElapsedMs < 0 ||
-      totalElapsedMs > 30_000 ||
-      words.length + timeouts !== 2
+      totalElapsedMs < 0
     ) {
       return null;
     }
