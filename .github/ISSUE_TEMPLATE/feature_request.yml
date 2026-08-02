@@ -1,0 +1,41 @@
+name: Özellik isteği
+description: Daha Yakın için yeni bir fikir önerin.
+title: "[Öneri]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: İhtiyaç
+      description: Bu özellik hangi problemi çözüyor?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Önerilen deneyim
+      description: Özelliğin iki telefonda nasıl çalışmasını bekliyorsunuz?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Alan
+      options:
+        - Yeni oyun
+        - Mevcut oyun geliştirmesi
+        - Oda ve bağlantı
+        - Puanlama ve jokerler
+        - Arayüz ve erişilebilirlik
+        - Gizlilik ve güvenlik
+        - Diğer
+    validations:
+      required: true
+  - type: checkboxes
+    id: mobile
+    attributes:
+      label: Mobil uyumluluk
+      options:
+        - label: Öneri iki ayrı telefon kullanımını dikkate alıyor.
+          required: true

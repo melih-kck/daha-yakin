@@ -1,64 +1,183 @@
-# Daha Yakın
+<p align="center">
+  <img src="public/og.png" alt="Arada mesafe var. Biz daha yakınız." width="100%" />
+</p>
 
-> İki ekran, bir biz.
+<h1 align="center">Daha Yakın</h1>
 
-Uzak mesafedeki çiftlerin iki ayrı telefondan aynı özel odaya bağlanarak testler, hızlı oyunlar, ortak görevler ve rekabetçi maçlar oynayabildiği mobil öncelikli web uygulaması.
+<p align="center">
+  <strong>İki ekran, bir biz.</strong><br />
+  Uzak mesafedeki çiftler için iki telefonda eş zamanlı çalışan mobil web oyunu.
+</p>
 
-[Canlı demoyu aç](https://aramizda-iki-kalp.melih-02031.chatgpt.site/)
+<p align="center">
+  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/">
+    <img src="https://img.shields.io/badge/Canlı_Demo-Oyna-ff6f61?style=for-the-badge" alt="Canlı demoyu aç" />
+  </a>
+  <a href="https://github.com/melih-kck/daha-yakin/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/melih-kck/daha-yakin/ci.yml?branch=main&style=for-the-badge&label=CI" alt="CI durumu" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/melih-kck/daha-yakin?style=for-the-badge&color=7f5caf" alt="MIT Lisansı" />
+  </a>
+</p>
 
-![Daha Yakın sosyal paylaşım görseli](public/og.png)
+<p align="center">
+  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/"><strong>Canlı Demo</strong></a>
+  ·
+  <a href="#öne-çıkanlar">Öne Çıkanlar</a>
+  ·
+  <a href="#18-oyun-tek-gece">Oyunlar</a>
+  ·
+  <a href="#yerel-geliştirme">Kurulum</a>
+  ·
+  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik">Gizlilik</a>
+</p>
 
-## Öne çıkan özellikler
+> **Production ready:** Gerçek iki telefonla uçtan uca test edildi. Otomatik testler, üretim derlemesi ve GitHub Actions kontrolleri başarıyla çalışıyor.
 
-- İki telefonda eş zamanlı oda deneyimi
-- Oda sahibinin yönettiği oyun ve tur seçimi
-- 18 farklı oyun türü ve kişiselleştirilebilir oyun havuzu
-- Hazır gece paketleri ve özel soru/görev kartları
-- Birlikte ve rekabetçi oyun biçimleri
-- Joker, puanlama, maç ödülleri ve final mesajı
-- Bağlantı kesildiğinde devam koduyla kaldığın yere dönme
-- Final sonrasında yeni oyun, odadan çıkış ve kalıcı veri silme
-- 30 gün etkin olmayan odalar için otomatik veri temizliği
-- Kişisel bilgi içermeyen günlük kullanım sayaçları
-- Mobil tarayıcı, klavye ve dokunmatik kullanım desteği
+## Proje hakkında
 
-## Oyunlar
+Daha Yakın, uzak mesafedeki iki kişinin aynı özel odaya bağlanıp birlikte vakit geçirebilmesi için tasarlandı. Oyuncular oyun havuzunu ve tur sayısını belirler; sorular, tahminler, çizimler, kelime düelloları ve ortak görevler seçilen akış içinde karışık olarak ilerler.
 
-Ne Kadar Uyumluyuz, Hangimiz Daha Çok, 5 Saniyede Cevapla, Partnerini Tanıyor musun, Beni Tahmin Et, Gece Sohbeti, Bizim Arşiv, Uzakta Ama Birlikte, Hızlı Tur, Bir Gün Biz, Emoji Şifresi, Çiz ve Tahmin Et, Yasak Kelime, Sıralamanı Karşılaştır, Gizli Görev, Kelime Zinciri, Hafıza Kartları ve özel paketler.
+Uygulama hesap açtırmaz. Bir oyuncu oda oluşturur, partneri kısa oda koduyla katılır ve bütün oyun durumu iki telefon arasında senkronize edilir.
 
-## Teknolojiler
+## Öne çıkanlar
 
-- React 19 ve Next.js uyumlu Vinext
-- TypeScript
-- Cloudflare Workers
-- Cloudflare D1 ve Drizzle ORM
-- Tailwind CSS 4 altyapısı ile özel CSS tasarım sistemi
-- Node.js yerleşik test koşucusu
+| Alan | Deneyim |
+| --- | --- |
+| **İki telefon, tek oda** | Cevaplar, sıralar, sayaçlar ve sonuçlar iki cihaz arasında senkronize edilir. |
+| **Oda sahibi kontrolü** | Oyunlar, hazır gece paketi, tur sayısı ve rekabet biçimi yalnızca oda sahibi tarafından belirlenir. |
+| **18 oyun türü** | Hızlı seçimlerden çizime, hafızadan kelime düellosuna uzanan geniş oyun havuzu. |
+| **Sakin ve rekabetçi mod** | Birlikte sohbet etme veya puan, joker ve maç ödülleriyle yarışma seçeneği. |
+| **Kaldığın yerden devam** | Bağlantı kesildiğinde devam bilgisiyle aynı odaya geri dönülebilir. |
+| **Kişisel final** | Belirlenen tur sayısı tamamlandığında çifte özel final mesajı açılır. |
+| **PWA ve mobil öncelik** | Ana ekrana eklenebilir; dokunmatik ekran, mobil klavye ve küçük ekranlar için optimize edilmiştir. |
+| **Gizlilik odaklı** | Hesap veya konum istemez; etkin olmayan odalar 30 gün sonra otomatik temizlenir. |
+
+## Nasıl çalışır?
+
+```mermaid
+flowchart LR
+    A["Oda sahibi geceyi hazırlar"] --> B["Kısa oda kodu oluşur"]
+    B --> C["Partner ikinci telefondan katılır"]
+    C --> D["Seçilen oyunlar karışık ilerler"]
+    D --> E["Puanlar ve ortak sonuçlar açılır"]
+    E --> F["Kişisel final mesajına ulaşılır"]
+```
+
+## 18 oyun, tek gece
+
+| Kategori | Oyunlar |
+| --- | --- |
+| **Uyum ve hızlı karar** | Ne Kadar Uyumluyuz?, Hangimiz Daha Çok?, 5 Saniyede Cevapla, Hızlı Tur |
+| **Partnerini tanı** | Partnerini Tanıyor musun?, Beni Tahmin Et, Sıralamanı Karşılaştır |
+| **Sohbet ve hikâye** | Gece Sohbeti, Bizim Arşiv, Bir Gün Biz, Emoji Şifresi |
+| **Birlikte üret** | Uzakta Ama Birlikte, Çiz ve Tahmin Et, Gizli Görev |
+| **Kelime ve hafıza** | Yasak Kelime, Kelime Zinciri, Hafıza Kartları |
+| **Kişisel içerik** | Bizim Gizli Paketimiz |
+
+### Özel oyun mekanikleri
+
+- **Kelime Zinciri:** Oyuncular önceki kelimenin son harfiyle sırayla devam eder; süresi ilk dolan oyuncu elenir.
+- **Çiz ve Tahmin Et:** Gizli kelime yalnızca çizen oyuncuda görünür, partner çizim üzerinden tahmin eder.
+- **Yasak Kelime:** Hedef, ekrandaki yasak sözcükler kullanılmadan anlatılır.
+- **Gizli Görev:** Oyuncular birbirinden farklı görevleri tamamlar ve sonuçları birlikte değerlendirir.
+- **Hafıza Kartları:** Önce daha az hamle, eşitlikte daha kısa süre kazananı belirler.
+
+## Geceyi kişiselleştirme
+
+- **Tur uzunluğu:** 4, 8, 12 veya 16 tur
+- **Ruh hâli:** Karışık, eğlenceli, romantik, derin veya cesur
+- **Hazır paketler:** Farklı oyun gecesi akışları
+- **Oyun seçimi:** İstenen oyunları havuza ekleme veya çıkarma
+- **Bizim Gizli Paketimiz:** Çifte özel soru ve görev kartları
+- **Final mesajı:** Tur sonunda açılan kişisel metin
+
+## Rekabetçi sistem
+
+Rekabetçi mod; oyun türüne göre dengelenmiş puanlama, çift puan, ekstra süre ve cevap tahmini jokerleri içerir. Maç sonunda toplam puanların yanında oyun performansından üretilen özel ödüller de gösterilir.
+
+## Teknik mimari
+
+```mermaid
+flowchart TB
+    P1["Telefon A · Oda sahibi"] --> API["Cloudflare Worker API"]
+    P2["Telefon B · Partner"] --> API
+    API --> DB["Cloudflare D1"]
+    DB --> API
+    API --> P1
+    API --> P2
+```
+
+| Katman | Teknoloji |
+| --- | --- |
+| Arayüz | React 19, TypeScript, Vinext |
+| Stil sistemi | Tailwind CSS 4 altyapısı, özel responsive CSS |
+| Sunucu | Cloudflare Workers uyumlu API rotaları |
+| Veri | Cloudflare D1, Drizzle ORM, SQLite migrationları |
+| Kalite | TypeScript typecheck, üretim derlemesi, Node.js test runner, GitHub Actions |
+| Mobil deneyim | Web App Manifest, PWA ikonları, dokunmatik hedefler, responsive tipografi |
+
+## Proje yapısı
+
+```text
+app/                 Arayüz, sayfalar ve oda API rotaları
+db/                  D1 veri erişimi ve oda durumu
+drizzle/             Veritabanı migrationları
+lib/                 Oyun bankası, puanlama ve ortak kurallar
+public/              Fontlar, ikonlar, PWA ve sosyal paylaşım görselleri
+tests/               Ürün sözleşmesi ve iki oyunculu akış testleri
+worker/              Arka plan temizleme işleri
+```
 
 ## Yerel geliştirme
 
-Gereksinim: Node.js 22.13 veya üzeri.
+Gereksinim: **Node.js 22.13 veya üzeri**.
 
 ```bash
+git clone https://github.com/melih-kck/daha-yakin.git
+cd daha-yakin
 npm install
 npm run dev
 ```
 
-Üretim kontrolü:
+### Kalite kontrolleri
 
 ```bash
 npm test
+npm run lint
 ```
 
-Bu komut tür kontrolünü, üretim derlemesini ve temel ürün sözleşmesi testlerini çalıştırır.
+`npm test`; tip kontrolünü, üretim derlemesini ve ürün davranış testlerini tek komutta çalıştırır. Aynı kontrol her `main` güncellemesinde GitHub Actions tarafından tekrar edilir.
 
-## Gizlilik
+## Gizlilik ve veri yaşam döngüsü
 
-Daha Yakın hesap, e-posta, telefon numarası veya konum istemez. Oyun odasındaki bilgiler eş zamanlı deneyim ve kaldığın yerden devam edebilme amacıyla saklanır. Etkin olmayan odalar 30 gün sonra temizlenir; oda sahibi final ekranından tüm oda verilerini daha erken silebilir.
+- Hesap, e-posta, telefon numarası veya konum istenmez.
+- Oyun cevapları yalnızca ortak oda deneyimi için saklanır.
+- Oda sahibi final ekranından oda verilerini kalıcı olarak silebilir.
+- 30 gün etkin olmayan odalar otomatik olarak temizlenir.
+- Kullanım ölçümleri oda kodu, isim, cevap veya cihaz kimliği içermez.
 
-Anonim kullanım ölçümleri yalnızca günlük toplam olay sayılarını içerir; oda kodu, isim, cevap veya cihaz kimliği kaydedilmez.
+Ayrıntılar için [Gizlilik ve Kullanım Bilgileri](https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik) sayfasını inceleyebilirsiniz.
 
-[Gizlilik ve kullanım bilgileri](https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik)
+## Katkıda bulunma
+
+Hata bildirimi ve geliştirme önerileri için GitHub Issue şablonları kullanılabilir. Kod katkısı yapmadan önce [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını inceleyin.
+
+## Sürüm durumu
+
+**v1.0.0 — Kararlı sürüm**
+
+- Canlı yayın aktif
+- Gerçek iki telefon testi tamamlandı
+- Otomatik testler ve CI başarılı
+- Mobil, PWA, gizlilik ve veri temizleme akışları hazır
+
+Sürüm ayrıntıları için [CHANGELOG.md](CHANGELOG.md) dosyasına bakabilirsiniz.
+
+## Geliştirici
+
+**Melih Küçük** · [@melih-kck](https://github.com/melih-kck)
 
 ## Lisans
 
