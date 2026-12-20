@@ -35,6 +35,11 @@
 
 > **Production ready:** Gerçek iki telefonla uçtan uca test edildi. Otomatik testler, üretim derlemesi ve GitHub Actions kontrolleri başarıyla çalışıyor.
 
+<details>
+  <summary>Mobil arayüzü görüntüle</summary>
+  <p align="center"><img src="docs/mobile.png" width="320" alt="Daha Yakın oda oluşturma ve odaya katılma ekranı" /></p>
+</details>
+
 ## Proje hakkında
 
 Daha Yakın, uzak mesafedeki iki kişinin aynı özel odaya bağlanıp birlikte vakit geçirebilmesi için tasarlandı. Oyuncular oyun havuzunu ve tur sayısını belirler; sorular, tahminler, çizimler, kelime düelloları ve ortak görevler seçilen akış içinde karışık olarak ilerler.
