@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Canlı uygulama
-    url: https://aramizda-iki-kalp.melih-02031.chatgpt.site/
+    url: https://dahayakin.vercel.app/
     about: Sorunu bildirmeden önce güncel canlı sürümü kontrol edin.
   - name: Güvenlik bildirimi
     url: https://github.com/melih-kck/daha-yakin/blob/main/SECURITY.md

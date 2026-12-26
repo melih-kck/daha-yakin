@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 const siteUrl = new URL(
-  "https://aramizda-iki-kalp.melih-02031.chatgpt.site",
+  "https://dahayakin.vercel.app",
 );
 const title = "Daha Yakın — Uzak Mesafe Çift Oyunu";
 const description =

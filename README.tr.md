@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/">
+  <a href="https://dahayakin.vercel.app/">
     <img src="https://img.shields.io/badge/Canlı_Demo-Oyna-ff6f61?style=for-the-badge" alt="Canlı demoyu aç" />
   </a>
   <a href="https://github.com/melih-kck/daha-yakin/actions/workflows/ci.yml">
@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/"><strong>Canlı Demo</strong></a>
+  <a href="https://dahayakin.vercel.app/"><strong>Canlı Demo</strong></a>
   ·
   <a href="#öne-çıkanlar">Öne Çıkanlar</a>
   ·
@@ -32,7 +32,7 @@
   ·
   <a href="#yerel-geliştirme">Kurulum</a>
   ·
-  <a href="https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik">Gizlilik</a>
+  <a href="https://dahayakin.vercel.app/gizlilik">Gizlilik</a>
 </p>
 
 > **Production ready:** Gerçek iki telefonla uçtan uca test edildi. Otomatik testler, üretim derlemesi ve GitHub Actions kontrolleri başarıyla çalışıyor.
@@ -165,7 +165,7 @@ npm run lint
 - 30 gün etkin olmayan odalar otomatik olarak temizlenir.
 - Kullanım ölçümleri oda kodu, isim, cevap veya cihaz kimliği içermez.
 
-Ayrıntılar için [Gizlilik ve Kullanım Bilgileri](https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik) sayfasını inceleyebilirsiniz.
+Ayrıntılar için [Gizlilik ve Kullanım Bilgileri](https://dahayakin.vercel.app/gizlilik) sayfasını inceleyebilirsiniz.
 
 ## Katkıda bulunma
 

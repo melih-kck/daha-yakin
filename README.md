@@ -4,7 +4,7 @@
 
 # Daha Yakın
 
-**English** · [Türkçe](README.tr.md) · [Play the live demo](https://aramizda-iki-kalp.melih-02031.chatgpt.site/) · [Privacy](https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik)
+**English** · [Türkçe](README.tr.md) · [Play the live demo](https://dahayakin.vercel.app/) · [Privacy](https://dahayakin.vercel.app/gizlilik)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/melih-kck/daha-yakin/ci.yml?branch=main&label=CI)](https://github.com/melih-kck/daha-yakin/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/github/license/melih-kck/daha-yakin)](LICENSE)
@@ -94,7 +94,7 @@ worker/   Background cleanup tasks
 
 ## Privacy and room lifecycle
 
-The app asks for no email address, phone number or location. It stores answers for the shared game session and automatically clears rooms after 30 days of inactivity. Usage metrics exclude room codes, names, answers and device identifiers. See the [privacy and usage guide in Turkish](https://aramizda-iki-kalp.melih-02031.chatgpt.site/gizlilik).
+The app asks for no email address, phone number or location. It stores answers for the shared game session and automatically clears rooms after 30 days of inactivity. Usage metrics exclude room codes, names, answers and device identifiers. See the [privacy and usage guide in Turkish](https://dahayakin.vercel.app/gizlilik).
 
 ## Contributing
 
